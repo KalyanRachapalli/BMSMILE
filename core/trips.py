@@ -11,7 +11,7 @@ from core.mail import enqueue
 from core.security import eligible, require_admin, require_eligible
 
 LIVE = ("requested", "accepted", "confirmed")
-HELD = ("accepted", "confirmed", "boarded", "completed")
+HELD = ("accepted", "confirmed", "boarded", "completed", "completed_unverified")
 BUSY = ("accepted", "confirmed", "boarded")
 TRIP_FIELDS = ("vehicle_id","stop_id","campus_id","direction","start_min","end_min","deadline","seats","helmets","detour_km")
 TRIP_SELECT = """
@@ -291,7 +291,7 @@ def edit_dated(user_id, trip_id, leg, db_path=config.DB_PATH, *, cancel_request_
 
 def _cancel_trip(conn, trip, reason):
     if trip["status"] != "open" or conn.execute(
-        "SELECT 1 FROM bookings WHERE trip_id=? AND state IN ('boarded','completed')", (trip["id"],)
+        "SELECT 1 FROM bookings WHERE trip_id=? AND state IN ('boarded','completed','completed_unverified')", (trip["id"],)
     ).fetchone():
         return False
     now = today().isoformat()
@@ -337,7 +337,7 @@ def skip_day(user_id, template_id, day, db_path=config.DB_PATH):
             raise PermissionError("Only the template owner can skip a date.")
         trip = conn.execute("SELECT * FROM trips WHERE template_id=? AND day=?", (template_id,day)).fetchone()
         if trip and trip["status"] == "open":
-            if conn.execute("SELECT 1 FROM bookings WHERE trip_id=? AND state IN ('accepted','confirmed','boarded','completed')",
+            if conn.execute("SELECT 1 FROM bookings WHERE trip_id=? AND state IN ('accepted','confirmed','boarded','completed','completed_unverified')",
                             (trip["id"],)).fetchone():
                 raise ValueError("This dated trip has a commitment. Cancel it explicitly from My Trips.")
             _cancel_trip(conn,trip,None)

@@ -275,7 +275,7 @@ def browser_run(url,accounts,output,channel):
         passenger.get_by_role("button",name="Confirm arrival").click()
         expect(passenger.get_by_role("dialog")).to_have_count(0)
         passenger.goto(url+"/trips")
-        passenger.get_by_role("button",name="History").click()
+        passenger.get_by_role("button",name="Past").click()
         passenger.get_by_role("button",name="View trip").click()
         passenger.get_by_role("button",name="Submit rating").click()
         expect(passenger.get_by_text("Changes saved.",exact=True)).to_be_visible()

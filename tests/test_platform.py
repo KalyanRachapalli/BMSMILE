@@ -145,6 +145,41 @@ def test_confirmation_deadline_releases_capacity_and_notifies(setup_platform, db
     assert bookings.confirmation_deadline({"day":str(DAY),"start_min":660}) == int((now+timedelta(minutes=90)).timestamp())
 
 
+def test_unresolved_bookings_close_and_notify(setup_platform, db_path, network, monkeypatch):
+    _, (driver, rider, second_rider, _), leg = setup_platform
+    ride = trips.offer(driver, leg, DAY, db_path=db_path)
+    ids = {}
+    for person in (rider, second_rider):
+        assert bookings.request_seat(person, ride, leg.stop_id, 510, 560, None, False, db_path)
+        ids[person] = bookings.my_journeys(person, db_path=db_path)[1][0]["id"]
+        bookings.act(driver, ids[person], "accept", network=network, db_path=db_path)
+        bookings.act(person, ids[person], "confirm", agree=True, db_path=db_path)
+
+    # One confirmed commuter never boards. The other boards but neither party
+    # verifies arrival. Advance the application clock through each cutoff.
+    monkeypatch.setattr(safety, "campus_now", lambda: datetime(2030, 1, 7, 8, 30, tzinfo=ZoneInfo(config.CAMPUS_TIMEZONE)))
+    code = safety.issue_boarding(rider, ids[rider], db_path)
+    assert safety.confirm_boarding(driver, ids[rider], code, db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (ids[rider],)).fetchone()[0] == "boarded"
+
+    monkeypatch.setattr(bookings, "campus_now", lambda: datetime(2030, 1, 7, 10, 6, tzinfo=ZoneInfo(config.CAMPUS_TIMEZONE)))
+    bookings.expire(db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (ids[second_rider],)).fetchone()[0] == "expired_unresolved"
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (ids[rider],)).fetchone()[0] == "boarded"
+        assert {row[0] for row in conn.execute("SELECT user_id FROM notifications WHERE event_key=?", (f"expired_unresolved:{ids[second_rider]}",))} == {driver, second_rider}
+
+    monkeypatch.setattr(bookings, "campus_now", lambda: datetime(2030, 1, 7, 14, 31, tzinfo=ZoneInfo(config.CAMPUS_TIMEZONE)))
+    bookings.expire(db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (ids[rider],)).fetchone()[0] == "completed_unverified"
+        assert {row[0] for row in conn.execute("SELECT user_id FROM notifications WHERE event_key=?", (f"completed_unverified:{ids[rider]}",))} == {driver, rider}
+    with pytest.raises(ValueError, match="after both participants"):
+        safety.rate(rider, ids[rider], 5, db_path)
+    assert safety.report(rider, ids[rider], "Other concern", "No arrival was confirmed.", db_path)
+
+
 def test_editing_validates_and_notifies_affected_pending_requests(setup_platform, db_path, network):
     _, (driver, rider, other, _), leg = setup_platform
     ride = trips.offer(driver, leg, DAY, db_path=db_path)

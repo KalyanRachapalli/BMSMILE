@@ -4,11 +4,12 @@ import {ArrowRight,Bell,CalendarDays,Flag,ShieldCheck,Ticket} from 'lucide-react
 import {Link,useSearchParams} from 'react-router-dom'
 import {api,useAction,useMember,useNetwork,useTrips,type Booking,type Ride} from './api'
 import {Avatar,Badge,Button,Check,Empty,Feedback,Field,Heading,Loading,Modal} from './components'
-import {clock,dateLabel,direction,minutes,money,words} from './utils'
+import {bookingTab,clock,dateLabel,direction,minutes,money,words} from './utils'
 
 const categories=['Unsafe driving','Harassment','No-show','Vehicle mismatch','Fake profile','Payment dispute','Other concern']
 const stages=['requested','accepted','confirmed','boarded','completed']
 const isOpen=(state:string)=>['requested','accepted','confirmed'].includes(state)
+const bookingLabel=(state:string)=>state==='expired_unresolved'?'Expired without boarding':state==='completed_unverified'?'Completion unverified':words(state)
 function Groups({ride}:{ride:Ride}){
  const [open,setOpen]=useState(false)
  const groups=useQuery({queryKey:['groups',ride.id],queryFn:()=>api<{aliases:string[];overlap:number}[]>('/rides/'+ride.id+'/groups'),enabled:open})
@@ -53,13 +54,13 @@ function BookingCard({booking:b}:{booking:Booking}){
  const path='/bookings/'+b.id
  useEffect(()=>{setShowCode('');setShowContact(false);setChat(false)},[b.state,b.consented])
  const status=(name:string,agree=false,reason='')=>action.run(path+'/status',{action:name,agree,reason})
- return <article className="panel trip-card"><div className="ride-meta"><div className="identity"><Avatar name={b.peer_alias}/><div><h3>{b.campus_name}</h3><p>{b.as_driver?'Rider':'Driver'} · {b.peer_alias}</p></div></div><Badge tone={['confirmed','completed'].includes(b.state)?'green':'neutral'}>{words(b.state)}</Badge></div>
+ return <article className="panel trip-card"><div className="ride-meta"><div className="identity"><Avatar name={b.peer_alias}/><div><h3>{b.campus_name}</h3><p>{b.as_driver?'Rider':'Driver'} · {b.peer_alias}</p></div></div><Badge tone={['confirmed','completed'].includes(b.state)?'green':'neutral'}>{bookingLabel(b.state)}</Badge></div>
  <p className="route-summary"><CalendarDays size={16}/> {dateLabel(b.day)} · {direction(b.direction)} · {clock(b.trip_start)}–{clock(b.trip_end)}</p>
  {b.fare_paise!==null&&<p><b>{money(b.fare_paise)}</b> <span className="muted">agreed contribution estimate</span></p>}
  <Button kind="secondary" onClick={()=>setDetail(true)}>View trip <ArrowRight size={16}/></Button>
  {detail&&<Modal title={b.campus_name} description={dateLabel(b.day)+' · '+clock(b.trip_start)+'–'+clock(b.trip_end)} open onOpenChange={open=>{setDetail(open);if(!open){setShowCode('');setShowContact(false);setConfirm(false)}}}>
  {stages.includes(b.state)&&<ol className="progress trip-progress">{stages.map((s,i)=><li key={s} aria-current={s===b.state?'step':undefined}><b>{i+1}</b>{s}</li>)}</ol>}
- <p>{words(b.state)} · {b.peer_alias}{b.stop_name?' · '+b.stop_name:''}{b.model?' · '+b.colour+' '+b.model:''}</p>{b.reason&&<p className="muted">{b.reason}</p>}
+ <p>{bookingLabel(b.state)} · {b.peer_alias}{b.stop_name?' · '+b.stop_name:''}{b.model?' · '+b.colour+' '+b.model:''}</p>{b.reason&&<p className="muted">{b.reason}</p>}
  {Boolean(b.reconfirm)&&<p className="notice">The driver needs to reconfirm this journey after a calendar change.</p>}
  {b.fare_paise!==null&&<p><strong>{money(b.fare_paise)}</strong> estimated contribution. The amount was snapshotted on acceptance.</p>}
  {b.state==='requested'&&b.as_driver&&<div className="actions"><Button disabled={action.pending} onClick={()=>status('accept')}>Accept seat</Button><Button kind="secondary" disabled={action.pending} onClick={()=>status('decline')}>Decline</Button></div>}
@@ -82,8 +83,8 @@ export function TripsPage(){
  const [tab,setTab]=useState(params.get('tab')||'upcoming')
  const [page,setPage]=useState(0)
  const data=useTrips(page)
- const tabs=[['upcoming','Upcoming'],['requests','Requests'],['offered','Offered'],['history','History']]
- const results=data.data?.bookings.filter(b=>tab==='upcoming'?['confirmed','boarded'].includes(b.state):tab==='requests'?['requested','accepted'].includes(b.state):!isOpen(b.state)&&b.state!=='boarded')??[]
+ const tabs=[['upcoming','Upcoming'],['requests','Requests'],['offered','Offered'],['history','Past']]
+ const results=data.data?.bookings.filter(booking=>bookingTab(booking.state)===tab)??[]
  return <section className="wrap commute-page"><Heading eyebrow="YOUR JOURNEYS" title="My trips" description="Review requests, upcoming bookings and offered journeys." action={<Button asChild><Link to="/offer">Offer a ride</Link></Button>}/><div className="tabbar">{tabs.map(([key,label])=><button key={key} aria-pressed={tab===key} onClick={()=>{setTab(key);setPage(0)}}>{label}</button>)}</div>
  {data.isPending?<Loading/>:data.error?<Feedback error={data.error.message}/>:tab==='offered'&&data.data?.rides.length?data.data.rides.map(ride=><Offered key={ride.id} ride={ride}/>):tab!=='offered'&&results.length?results.map(b=><BookingCard key={b.id} booking={b}/>):<Empty title="No journeys in this view"><p>Search for a campus ride or publish your own offer.</p><Button kind="secondary" asChild><Link to="/find">Find a ride</Link></Button></Empty>}
  {(page>0||data.data?.bookings.length===30||data.data?.rides.length===15)&&<div className="actions"><Button kind="secondary" disabled={page===0} onClick={()=>setPage(page-1)}>Previous page</Button><Button kind="secondary" onClick={()=>setPage(page+1)}>Next page</Button></div>}

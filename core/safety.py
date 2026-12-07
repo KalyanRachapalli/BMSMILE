@@ -104,7 +104,8 @@ def confirm_boarding(driver, booking_id, code, db_path=config.DB_PATH):
             conn.execute("UPDATE boarding_codes SET attempts=attempts+1 WHERE booking_id=?",(booking_id,))
             return False
         conn.execute("DELETE FROM boarding_codes WHERE booking_id=?",(booking_id,))
-        conn.execute("UPDATE bookings SET state='boarded' WHERE id=?",(booking_id,))
+        conn.execute("UPDATE bookings SET state='boarded',boarded_at=? WHERE id=?",
+                     (int(campus_now().timestamp()),booking_id))
         notify(conn,row["rider_id"],f"boarded:{booking_id}","Your driver confirmed boarding.")
         return True
 

@@ -5,6 +5,11 @@ export const money=(paise:number)=>new Intl.NumberFormat('en-IN',{style:'currenc
 export const direction=(value:string)=>value==='outbound'?'From campus':'To campus'
 export const mode=(value:string)=>value==='bike'?'Bikepool':'Carpool'
 export const words=(value:string)=>value.replaceAll('_',' ')
+export function bookingTab(state:string){
+ if(state==='confirmed'||state==='boarded')return 'upcoming'
+ if(state==='requested'||state==='accepted')return 'requests'
+ return 'history'
+}
 export const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(ch=>ch[0]).join('').toUpperCase()
 export const dateLabel=(value:string)=>new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeZone:'Asia/Kolkata'}).format(new Date(value+'T08:00:00+05:30'))
 export function nextDay(value:string){return new Date(new Date(value+'T00:00:00Z').getTime()+86_400_000).toISOString().slice(0,10)}

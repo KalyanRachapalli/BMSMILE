@@ -32,7 +32,7 @@ def blocked(conn, a, b):
 
 def participants(conn, trip_id):
     return conn.execute("""SELECT b.*,p.alias FROM bookings b JOIN profiles p ON p.user_id=b.rider_id
-                            WHERE b.trip_id=? AND b.state IN ('accepted','confirmed','boarded','completed')
+                            WHERE b.trip_id=? AND b.state IN ('accepted','confirmed','boarded','completed','completed_unverified')
                             ORDER BY b.id""",(trip_id,)).fetchall()
 
 
@@ -193,6 +193,31 @@ def confirmation_deadline(trip):
     return int(max(desired, now + timedelta(minutes=15)).timestamp())
 
 
+def _close_unresolved(conn, now):
+    cutoff = int((now - timedelta(hours=6)).timestamp())
+    candidates = conn.execute("""
+        SELECT b.id,b.state,b.boarded_at,b.rider_id,t.driver_id,t.day,t.end_min
+        FROM bookings b JOIN trips t ON t.id=b.trip_id
+        WHERE (b.state='confirmed' AND t.day<=?) OR
+              (b.state='boarded' AND (b.boarded_at IS NULL OR b.boarded_at<=?))
+    """, (now.date().isoformat(),cutoff)).fetchall()
+    for row in candidates:
+        end = datetime.fromisoformat(row["day"]).replace(tzinfo=now.tzinfo)+timedelta(minutes=row["end_min"])
+        if row["state"] == "confirmed" and now >= end+timedelta(minutes=config.TRIP_BUFFER_MINUTES):
+            state = "expired_unresolved"
+            message = "A booking expired without boarding. You can still report a concern from My Trips."
+        elif row["state"] == "boarded" and (row["boarded_at"] or int(end.timestamp())) <= cutoff:
+            state = "completed_unverified"
+            message = "The arrival confirmation window ended without confirmation from both participants."
+        else:
+            continue
+        conn.execute("UPDATE bookings SET state=?,driver_consent_at=NULL,rider_consent_at=NULL WHERE id=?",
+                     (state,row["id"]))
+        conn.execute("DELETE FROM boarding_codes WHERE booking_id=?", (row["id"],))
+        for recipient in (row["driver_id"],row["rider_id"]):
+            notify(conn,recipient,f"{state}:{row['id']}",message)
+
+
 def act(user_id, booking_id, action, *, network=None, agree=False, reason="", db_path=config.DB_PATH):
     reason = text_field(reason,"Reason",180) if reason.strip() else None
     with database(db_path) as conn:
@@ -251,6 +276,7 @@ def expire(db_path=config.DB_PATH):
                         WHERE state='requested' AND EXISTS
                         (SELECT 1 FROM trips t WHERE t.id=bookings.trip_id AND (t.day<? OR (t.day=? AND t.end_min<=?)))""",
                      (day,day,minute))
+        _close_unresolved(conn, now)
 
 
 def group_options(driver, trip_id, db_path=config.DB_PATH):
