@@ -207,6 +207,15 @@ class Stop(Payload):
     lon: float | None = Field(default=None,ge=-180,le=180)
 
 
+class StopCheck(Stop):
+    zone_id: str
+
+
+class StopMerge(Payload):
+    source_id: int
+    target_id: int
+
+
 class Review(Payload):
     vehicle_until: date | None = None
     licence_until: date | None = None

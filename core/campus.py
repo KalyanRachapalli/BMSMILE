@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 import math
 import re
 from contextlib import nullcontext
@@ -99,10 +100,10 @@ def save_stop(admin_id, name, zone_id, *, lat=None, lon=None, db_path=config.DB_
         require_admin(conn, admin_id)
         if zone_id is not None and not conn.execute("SELECT 1 FROM zones WHERE id=?", (zone_id,)).fetchone():
             raise ValueError("Choose a known residential zone.")
-        existing = conn.execute("SELECT id FROM campus_stops WHERE lower(name)=lower(?) AND zone_id IS ?",
-                                (name,zone_id)).fetchone()
-        if existing:
-            raise ValueError("A stop with that name already exists in this area.")
+        duplicates = _stop_duplicates(conn,name,zone_id,lat,lon)
+        if duplicates:
+            names = ", ".join(row["name"] for row in duplicates[:3])
+            raise ValueError(f"A similar stop already exists here: {names}. Select it or merge stops from the admin page.")
         return conn.execute("INSERT INTO campus_stops(name,zone_id,lat,lon,active) VALUES (?,?,?,?,1)",
                             (name,zone_id,lat,lon)).lastrowid
 
@@ -118,13 +119,11 @@ def add_commuter_stop(conn, user_id, name, zone_id):
     name = " ".join(text_field(name, "Pickup stop name").split())
     if not conn.execute("SELECT 1 FROM zones WHERE id=?", (zone_id,)).fetchone():
         raise ValueError("Choose a known residential zone.")
-    existing = conn.execute("""
-        SELECT id,active FROM campus_stops WHERE zone_id=? AND lower(name)=lower(?)
-    """, (zone_id, name)).fetchone()
+    existing = _stop_duplicates(conn,name,zone_id)
     if existing:
-        if not existing["active"]:
-            raise ValueError("A pickup stop with that name is no longer available.")
-        return existing["id"]
+        if any(not row["active"] for row in existing):
+            raise ValueError("A similar pickup stop is inactive. Choose an active stop or ask an administrator to merge it.")
+        return existing[0]["id"]
     count = conn.execute("SELECT count(*) FROM campus_stops WHERE created_by=?", (user_id,)).fetchone()[0]
     if count >= 20:
         raise ValueError("You have added 20 pickup stops. Choose an existing stop.")
@@ -132,6 +131,91 @@ def add_commuter_stop(conn, user_id, name, zone_id):
         INSERT INTO campus_stops (name, zone_id, community_added, created_by, active)
         VALUES (?, ?, 1, ?, 1)
     """, (name, zone_id, user_id)).lastrowid
+
+
+def _canonical_stop_name(name):
+    value = re.sub(r"[^a-z0-9]+", " ", name.casefold()).strip()
+    value = re.sub(r"\s+(?:bmtc\s+)?(?:bus\s+)?(?:stop|stand|station)$", "", value)
+    return " ".join(value.split())
+
+
+def _distance_km(lat1, lon1, lat2, lon2):
+    radians = math.radians
+    dlat, dlon = radians(lat2-lat1), radians(lon2-lon1)
+    value = math.sin(dlat/2)**2 + math.cos(radians(lat1))*math.cos(radians(lat2))*math.sin(dlon/2)**2
+    return 6371 * 2 * math.asin(math.sqrt(value))
+
+
+def _stop_duplicates(conn,name,zone_id,lat=None,lon=None):
+    canonical = _canonical_stop_name(name)
+    matches=[]
+    for row in conn.execute("SELECT id,name,zone_id,lat,lon,active FROM campus_stops WHERE zone_id IS ? ORDER BY id",(zone_id,)):
+        same_name = canonical and canonical == _canonical_stop_name(row["name"])
+        near = (lat is not None and lon is not None and row["lat"] is not None and row["lon"] is not None
+                and _distance_km(lat,lon,row["lat"],row["lon"]) <= 0.1)
+        if same_name or near:
+            matches.append({**dict(row),"match_reason":"name" if same_name else "within 100 m"})
+    return matches
+
+
+def stop_suggestions(user_id,name,zone_id,*,lat=None,lon=None,db_path=config.DB_PATH):
+    name=text_field(name,"Stop name")
+    if (lat is None) != (lon is None) or (lat is not None and not (-90 <= lat <= 90 and -180 <= lon <= 180)):
+        raise ValueError("Supply both valid coordinates or leave both blank.")
+    with database(db_path) as conn:
+        commuter(conn,user_id)
+        if not conn.execute("SELECT 1 FROM zones WHERE id=?",(zone_id,)).fetchone():
+            raise ValueError("Choose a known residential zone.")
+        return _stop_duplicates(conn,name,zone_id,lat,lon)[:10]
+
+
+def merge_stops(admin_id,source_id,target_id,db_path=config.DB_PATH):
+    if source_id==target_id:
+        raise ValueError("Choose two different stops.")
+    with database(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        require_admin(conn,admin_id)
+        source=conn.execute("SELECT * FROM campus_stops WHERE id=?",(source_id,)).fetchone()
+        target=conn.execute("SELECT * FROM campus_stops WHERE id=?",(target_id,)).fetchone()
+        if not source or not target or not target["active"]:
+            raise ValueError("Choose an existing source and an active target stop.")
+        if source["zone_id"]!=target["zone_id"]:
+            raise ValueError("Stops can be merged only within the same residential zone or campus-point type.")
+        from core.trips import _save_ride_stops, _save_template_stops
+        for ride in conn.execute("SELECT id FROM trips WHERE stop_id=? OR id IN (SELECT ride_id FROM ride_stops WHERE stop_id=?)",(source_id,source_id)).fetchall():
+            route=[row[0] for row in conn.execute("SELECT stop_id FROM ride_stops WHERE ride_id=? ORDER BY sequence",(ride["id"],))]
+            route=list(dict.fromkeys(target_id if item==source_id else item for item in route))
+            _save_ride_stops(conn,ride["id"],route)
+            if route:
+                conn.execute("UPDATE trips SET stop_id=? WHERE id=?",(route[0],ride["id"]))
+        for template in conn.execute("SELECT id FROM commute_templates WHERE stop_id=? OR id IN (SELECT template_id FROM template_stops WHERE stop_id=?)",(source_id,source_id)).fetchall():
+            route=[row[0] for row in conn.execute("SELECT stop_id FROM template_stops WHERE template_id=? ORDER BY sequence",(template["id"],))]
+            route=list(dict.fromkeys(target_id if item==source_id else item for item in route))
+            _save_template_stops(conn,template["id"],route)
+            if route:
+                conn.execute("UPDATE commute_templates SET stop_id=? WHERE id=?",(route[0],template["id"]))
+        for table,column in (("trips","campus_id"),("commute_templates","campus_id")):
+            conn.execute(f"UPDATE {table} SET {column}=? WHERE {column}=?",(target_id,source_id))
+        conn.execute("UPDATE bookings SET pickup_stop_id=? WHERE pickup_stop_id=?",(target_id,source_id))
+        conn.execute("UPDATE commuter_preferences SET preferred_stop_id=? WHERE preferred_stop_id=?",(target_id,source_id))
+        conn.execute("UPDATE commuter_preferences SET preferred_campus_id=? WHERE preferred_campus_id=?",(target_id,source_id))
+        for saved in conn.execute("SELECT id,criteria FROM web_saved_searches").fetchall():
+            try:
+                criteria=json.loads(saved["criteria"])
+            except (TypeError,json.JSONDecodeError):
+                continue
+            changed=False
+            if isinstance(criteria,dict):
+                for key in ("stop_id","campus_id"):
+                    if criteria.get(key)==source_id:
+                        criteria[key]=target_id
+                        changed=True
+            if changed:
+                conn.execute("UPDATE web_saved_searches SET criteria=? WHERE id=?",(json.dumps(criteria,separators=(",",":")),saved["id"]))
+        conn.execute("UPDATE campus_stops SET active=0 WHERE id=?",(source_id,))
+        conn.execute("""INSERT INTO stop_merges(source_stop_id,target_stop_id,admin_id,source_name,target_name)
+                        VALUES (?,?,?,?,?)""",(source_id,target_id,admin_id,source["name"],target["name"]))
+        return True
 
 
 def stops(db_path=config.DB_PATH, *, admin_id=None, include_community=True):

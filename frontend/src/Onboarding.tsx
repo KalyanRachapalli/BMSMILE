@@ -26,9 +26,13 @@ function AddPickupStop({zones,initialZone,close,onAdded}:{
 }){
  const action=useAction()
  const [zone,setZone]=useState(initialZone)
+ const [suggestions,setSuggestions]=useState<{id:number;name:string;active:number;match_reason:string}[]>([])
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault()
   const name=String(new FormData(event.currentTarget).get('name')||'')
+  const found=await action.run<{id:number;name:string;active:number;match_reason:string}[]>('/pickup-stops/suggestions',{name,zone_id:zone})
+  if(!found)return
+  if(found.length){setSuggestions(found);return}
   const result=await action.run<{id:number}>('/pickup-stops',{name,zone_id:zone})
   if(result)onAdded(result.id,zone)
  }
@@ -39,6 +43,7 @@ function AddPickupStop({zones,initialZone,close,onAdded}:{
     {zones.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}
    </select></Field>
    <Field label="Public landmark name"><input name="name" maxLength={80} required autoComplete="off"/></Field>
+   {suggestions.length>0&&<div className="notice"><p>These stops may already cover this location. Choose an active one to reuse it.</p>{suggestions.map(stop=>stop.active?<Button key={stop.id} type="button" kind="secondary" onClick={()=>onAdded(stop.id,zone)}>{stop.name} · {stop.match_reason}</Button>:<p key={stop.id}>{stop.name} is inactive. Ask an administrator to review it.</p>)}</div>}
    <Feedback error={action.error}/>
    <Button type="submit" disabled={action.pending}>Save pickup stop</Button>
   </form>

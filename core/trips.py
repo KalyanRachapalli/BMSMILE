@@ -87,6 +87,12 @@ def _save_ride_stops(conn, ride_id, stop_ids):
                      ((ride_id, stop, sequence) for sequence, stop in enumerate(stop_ids, 1)))
 
 
+def _save_template_stops(conn, template_id, stop_ids):
+    conn.execute("DELETE FROM template_stops WHERE template_id=?", (template_id,))
+    conn.executemany("INSERT INTO template_stops(template_id,stop_id,sequence) VALUES (?,?,?)",
+                     ((template_id, stop, sequence) for sequence, stop in enumerate(stop_ids, 1)))
+
+
 def campus_now():
     return _campus_now()
 

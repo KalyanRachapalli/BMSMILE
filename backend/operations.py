@@ -35,6 +35,11 @@ def toggle_stop(stop_id:int,data:s.Toggle,request:Request,actor=Depends(admin)):
     return success(campus.set_stop_active(actor.id,stop_id,data.active,ctx(request).path))
 
 
+@router.post("/stops/merge")
+def merge_stops(data:s.StopMerge,request:Request,actor=Depends(admin)):
+    return success(campus.merge_stops(actor.id,data.source_id,data.target_id,ctx(request).path))
+
+
 @router.post("/roster/preview")
 def preview(data:s.CSV,_=Depends(admin)):
     rows=campus.roster_preview(data.content)

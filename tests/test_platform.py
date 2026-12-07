@@ -1,5 +1,6 @@
 """Integration coverage for the dated campus mobility product."""
 
+import json
 import sqlite3
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +31,44 @@ def test_campus_clock_and_cross_midnight_trip_buffer(monkeypatch):
     later = local + timedelta(minutes=16)
     monkeypatch.setattr(safety, "campus_now", lambda: later)
     assert not safety._boarding_window({"day": str(DAY), "start_min": 1380, "end_min": 1420})
+
+
+def test_stop_suggestions_and_admin_merge_preserve_references(setup_platform, db_path):
+    admin, (driver,rider,_,_), leg=setup_platform
+    source=campus.save_stop(admin,"Central Bus Stop","hebbal",lat=13.0000,lon=77.0000,db_path=db_path)
+    with database(db_path) as conn:
+        target=conn.execute("INSERT INTO campus_stops(name,zone_id,lat,lon,active) VALUES (?,?,?,?,1)",
+                            ("Central","hebbal",13.0002,77.0002)).lastrowid
+        campus_source=conn.execute("INSERT INTO campus_stops(name,zone_id,active) VALUES ('Campus Entrance Old',NULL,1)").lastrowid
+        campus_target=conn.execute("INSERT INTO campus_stops(name,zone_id,active) VALUES ('Campus Entrance',NULL,1)").lastrowid
+    assert campus.stop_suggestions(driver,"Central","hebbal",db_path=db_path)[0]["id"]==source
+    near=campus.stop_suggestions(driver,"Nearby landmark","hebbal",lat=13.0001,lon=77.0001,db_path=db_path)
+    assert any(row["id"]==target and row["match_reason"]=="within 100 m" for row in near)
+    with pytest.raises(ValueError,match="similar stop"):
+        campus.save_stop(admin,"Central","hebbal",db_path=db_path)
+
+    route=replace(leg,stop_id=source,stop_ids=(source,target),campus_id=campus_source)
+    ride=trips.offer(driver,route,DAY,db_path=db_path)
+    template=trips.offer(driver,route,DAY+timedelta(days=7),weekdays=127,db_path=db_path)
+    bookings.request_seat(rider,ride,source,510,560,None,False,db_path)
+    campus.save_preferences(driver,"both",127,None,10,True,source,db_path,preferred_campus_id=campus_source)
+    with database(db_path) as conn:
+        conn.execute("INSERT INTO web_saved_searches(user_id,title,criteria) VALUES (?,?,?)",
+                     (rider,"Campus test",json.dumps({"stop_id":source,"campus_id":campus_source})))
+    assert campus.merge_stops(admin,source,target,db_path)
+    assert campus.merge_stops(admin,campus_source,campus_target,db_path)
+    with database(db_path) as conn:
+        assert tuple(conn.execute("SELECT stop_id,campus_id FROM trips WHERE id=?",(ride,)).fetchone())==(target,campus_target)
+        assert [row[0] for row in conn.execute("SELECT stop_id FROM ride_stops WHERE ride_id=? ORDER BY sequence",(ride,))]==[target]
+        assert conn.execute("SELECT stop_id FROM commute_templates WHERE id=?",(template,)).fetchone()[0]==target
+        assert [row[0] for row in conn.execute("SELECT stop_id FROM template_stops WHERE template_id=? ORDER BY sequence",(template,))]==[target]
+        assert conn.execute("SELECT pickup_stop_id FROM bookings WHERE trip_id=?",(ride,)).fetchone()[0]==target
+        preferences=conn.execute("SELECT preferred_stop_id,preferred_campus_id FROM commuter_preferences WHERE user_id=?",(driver,)).fetchone()
+        assert tuple(preferences)==(target,campus_target)
+        criteria=json.loads(conn.execute("SELECT criteria FROM web_saved_searches WHERE user_id=?",(rider,)).fetchone()[0])
+        assert criteria=={"stop_id":target,"campus_id":campus_target}
+        assert conn.execute("SELECT count(*) FROM stop_merges").fetchone()[0]==2
+        assert conn.execute("SELECT active FROM campus_stops WHERE id=?",(source,)).fetchone()[0]==0
 
 
 @pytest.fixture

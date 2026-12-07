@@ -179,6 +179,11 @@ def add_pickup_stop(data: s.PickupStop, request: Request, actor=Depends(commuter
     return {"id":stop_id}
 
 
+@router.post("/pickup-stops/suggestions")
+def pickup_stop_suggestions(data:s.StopCheck,request:Request,actor=Depends(commuter)):
+    return campus.stop_suggestions(actor.id,data.name,data.zone_id,lat=data.lat,lon=data.lon,db_path=ctx(request).path)
+
+
 @router.post("/profile/password")
 def password(data:s.Password,request:Request,response:Response,actor=Depends(commuter)):
     app=ctx(request)
