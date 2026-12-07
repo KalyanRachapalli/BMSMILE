@@ -1,0 +1,10 @@
+# Matching and ranking
+
+Dated discovery starts from open offers for the chosen approved stop, date and direction. It checks the selected campus point, vehicle reviews and preferences, helmets for bikepool, clashes, both users’ eligibility, blocks, and available seats. It needs at least 15 common minutes across the proposed group and journey. Pending requests and confirming seats are rechecked against live capacity.
+
+Let overlap = max(0, min(end times) − max(start times)). The default dated score is 70 plus 30 times the overlap divided by the shorter window. The base points reflect the shared stop. Best-match order uses score, overlap, time and ID. Other filters use actual window time, modeled contribution, estimated distance and open seats. Distance sorting is an approximation. Candidates using the same stop can have equal distances.
+
+The older profile matcher remains available. It scores shared zones or corridors, arrival overlap, compatible roles and seats/switch preferences. The weighted rule is 40 + 30 + 20 + 10 with partial values. Carpool corridor order must lead toward campus, with neighboring zones as a fallback. Blocked pairs, ineligible peers and closed legacy requests are excluded.
+
+Offline distance models use public centroids. Group compatibility is computed across selected members with a deterministic heuristic. There is no automatic live routing or machine learning. Detour tolerance is recorded, and current dated discovery uses the same stop.
+

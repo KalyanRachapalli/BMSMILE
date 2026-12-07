@@ -1,0 +1,335 @@
+"""Integration coverage for the dated campus mobility product."""
+
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+import config
+from core import auth, bookings, campus, safety, security, trips
+from core.admin import load_dashboard, published_dashboard
+from core.db import database, initialize_database
+from core.impact import estimate_range
+from core.migrations import apply
+
+DAY = date(2030, 1, 7)
+
+
+@pytest.fixture
+def setup_platform(monkeypatch, db_path, make_user, profile_factory):
+    clock = datetime(2030, 1, 7, 8, 30, tzinfo=ZoneInfo(config.CAMPUS_TIMEZONE))
+    monkeypatch.setattr(trips,"campus_now",lambda:clock)
+    monkeypatch.setattr(bookings,"campus_now",lambda:clock)
+    monkeypatch.setattr(safety,"campus_now",lambda:clock)
+    monkeypatch.setattr(config,"REAL_TRIPS_ENABLED",True)
+    monkeypatch.setenv("BMSMILES_SECRET","isolated-pytest-secret-with-more-than-32-characters")
+    admin = make_user(admin=True)
+    roster = ["identity_id,email,category,active"]
+    people = []
+    for index in range(4):
+        email = f"dated{index}@{config.COLLEGE_EMAIL_DOMAIN}"
+        user = make_user(profile_factory(alias=f"Dated {index}"),email=email)
+        people.append(user)
+        roster.append(f"SYN{index},{email},student,1")
+        with database(db_path) as conn:
+            conn.execute("INSERT INTO account_security(user_id,email_verified_at,adult_attested_at) VALUES (?,123,123)",(user,))
+    campus.import_roster(admin,"\n".join(roster),db_path)
+    stop = campus.save_stop(admin,"Synthetic test stop","hebbal",db_path=db_path)
+    hub = campus.save_stop(admin,"Synthetic campus point",None,db_path=db_path)
+    vid = campus.add_vehicle(people[0],"car","Fixture Car","Grey","TEST1234",3,"petrol",15,db_path)
+    campus.review_vehicle(admin,vid,DAY+timedelta(days=120),DAY+timedelta(days=120),db_path)
+    return admin,people,trips.Leg(vid,stop,hub,"inbound",510,560,None,2)
+
+
+def test_original_is_not_the_default_and_unsupported_migration_is_rejected(tmp_path):
+    assert config.DB_PATH.resolve() != config.ORIGINAL_DB_PATH.resolve()
+    path = tmp_path/"version.db"
+    initialize_database(path)
+    with database(path) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        conn.execute("INSERT INTO schema_version(version) VALUES (99)")
+    with pytest.raises(ValueError,match="Unsupported"):
+        initialize_database(path)
+
+
+def test_migration_rolls_back_failed_version(tmp_path):
+    (tmp_path/"001_first.sql").write_text("CREATE TABLE previous_record (id INTEGER);\n",encoding="utf-8")
+    (tmp_path/"002_broken.sql").write_text("CREATE TABLE rolled_back (id INTEGER);\nSELECT invalid_name;\n",encoding="utf-8")
+    conn = sqlite3.connect(":memory:")
+    with pytest.raises(sqlite3.OperationalError):
+        apply(conn,tmp_path)
+    assert conn.execute("SELECT version FROM schema_version").fetchall() == [(1,)]
+    assert conn.execute("SELECT 1 FROM sqlite_master WHERE name='rolled_back'").fetchone() is None
+    conn.close()
+
+
+def test_banned_new_password_and_login_lock_expiry(monkeypatch, make_user, db_path, test_password):
+    user = make_user(email="lock.test@bmsit.in")
+    with pytest.raises(ValueError,match="common"):
+        auth.new_password_hash("Password123")
+    now = [1800]
+    monkeypatch.setattr(auth,"time",lambda:now[0])
+    for _ in range(5):
+        assert auth.authenticate("lock.test@bmsit.in","Wrong-Password-Example!",db_path) is None
+    assert auth.authenticate("lock.test@bmsit.in",test_password,db_path) is None
+    now[0] += 300
+    assert auth.authenticate("lock.test@bmsit.in",test_password,db_path) == user
+    with database(db_path) as conn:
+        assert tuple(conn.execute("SELECT failed_logins,locked_until FROM account_security").fetchone()) == (0,0)
+
+
+def test_verification_is_hashed_expires_and_cannot_be_reused(monkeypatch, make_user, db_path):
+    monkeypatch.setenv("BMSMILES_SECRET","isolated-pytest-secret-with-more-than-32-characters")
+    now = [2000]
+    codes = []
+    monkeypatch.setattr(security,"time",lambda:now[0])
+    user = make_user()
+    def capture(_address, code):
+        codes.append(code)
+    assert security.issue(user,"smtp",smtp_delivery=capture,db_path=db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT digest FROM verification_codes").fetchone()[0] != codes[0]
+    with pytest.raises(ValueError,match="wait"):
+        security.issue(user,"smtp",smtp_delivery=capture,db_path=db_path)
+    for _ in range(5):
+        assert not security.redeem(user,"incorrect",db_path=db_path)
+    assert not security.redeem(user,codes[-1],db_path=db_path)
+    now[0] += 61
+    assert security.issue(user,"smtp",smtp_delivery=capture,db_path=db_path)
+    now[0] += 900
+    assert not security.redeem(user,codes[-1],db_path=db_path)
+    assert security.issue(user,"smtp",smtp_delivery=capture,db_path=db_path)
+    assert security.redeem(user,codes[-1],db_path=db_path)
+    assert not security.redeem(user,codes[-1],db_path=db_path)
+
+
+def test_roster_rejects_duplicates_and_unauthorized_import(make_user, db_path):
+    user = make_user()
+    header = "identity_id,email,category,active\n"
+    row = "TEST123,roster.test@bmsit.in,student,1"
+    with pytest.raises(ValueError,match="Duplicate"):
+        campus.roster_preview(header+row+"\n"+row)
+    with pytest.raises(PermissionError):
+        campus.import_roster(user,header+row,db_path)
+
+
+def test_two_wheeler_capacity_and_helmet_guards(db_path, setup_platform):
+    admin,people,leg = setup_platform
+    with pytest.raises(ValueError,match="one passenger"):
+        campus.add_vehicle(people[0],"bike","Fixture Bike","Red","BIKE01",2,"petrol",45,db_path)
+    vid = campus.add_vehicle(people[0],"bike","Fixture Bike","Red","BIKE02",1,"petrol",45,db_path)
+    campus.review_vehicle(admin,vid,DAY,DAY,db_path)
+    with pytest.raises(ValueError,match="helmets"):
+        trips.offer(people[0],trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,None,1),DAY,db_path=db_path)
+
+
+def test_recurring_generation_skips_holidays_and_stays_idempotent(setup_platform,db_path):
+    admin,people,leg = setup_platform
+    holiday = DAY+timedelta(days=7)
+    trips.set_calendar(admin,holiday,"Synthetic holiday","holiday",db_path)
+    template = trips.offer(people[0],leg,DAY,weekdays=1,db_path=db_path)
+    assert trips.materialize(db_path) == 0
+    with database(db_path) as conn:
+        assert [tuple(row) for row in conn.execute("SELECT template_id,day FROM trips")] == [(template,DAY.isoformat())]
+    trips.skip_day(people[0],template,DAY,db_path)
+    assert trips.materialize(db_path) == 0
+    assert bookings.my_journeys(people[0],db_path=db_path)[0][0]["status"] == "cancelled"
+
+
+def test_date_direction_overlap_and_unverified_discovery(setup_platform,db_path,network,make_user):
+    _,people,leg = setup_platform
+    driver,rider,*_ = people
+    trip = trips.offer(driver,leg,DAY,db_path=db_path)
+    def find(user=rider, day=DAY, direction="inbound", start=545):
+        return bookings.discover(user,day,direction,leg.stop_id,start,585,None,False,network,db_path=db_path)
+    assert find()[0]["id"] == trip
+    assert find()[0]["overlap"] == 15
+    assert find(start=546) == []
+    assert find(direction="outbound") == []
+    assert find(day=DAY+timedelta(days=1)) == []
+    with pytest.raises(PermissionError):
+        find(user=make_user())
+
+
+def test_concurrent_acceptance_cannot_overbook_and_cancel_releases(setup_platform,db_path,network):
+    from dataclasses import replace
+    _,people,leg = setup_platform
+    driver,rider_a,rider_b,_ = people
+    trip = trips.offer(driver,replace(leg,seats=1),DAY,db_path=db_path)
+    for rider in (rider_a,rider_b):
+        assert bookings.request_seat(rider,trip,leg.stop_id,510,550,None,False,db_path)
+        assert not bookings.request_seat(rider,trip,leg.stop_id,510,550,None,False,db_path)
+    ids = [b["id"] for b in bookings.my_journeys(driver,db_path=db_path)[1]]
+    def accept(bid):
+        try:
+            return bookings.act(driver,bid,"accept",network=network,db_path=db_path)
+        except ValueError:
+            return False
+    with ThreadPoolExecutor(2) as workers:
+        results = list(workers.map(accept,ids))
+    assert sorted(results) == [False,True]
+    winner,loser = ids[results.index(True)],ids[results.index(False)]
+    bookings.act(driver,winner,"cancel",db_path=db_path)
+    assert accept(loser)
+
+
+def test_group_requires_common_time_and_no_blocks(setup_platform,db_path,network):
+    _,people,leg = setup_platform
+    driver,a,b,c = people
+    trip = trips.offer(driver,leg,DAY,db_path=db_path)
+    assert bookings.request_seat(a,trip,leg.stop_id,510,532,None,False,db_path)
+    assert bookings.request_seat(b,trip,leg.stop_id,538,560,None,False,db_path)
+    assert bookings.request_seat(c,trip,leg.stop_id,510,532,None,False,db_path)
+    assert len(bookings.group_options(driver,trip,db_path)[0][0]) == 2
+    safety.set_block(a,c,db_path=db_path)
+    assert all(len(names) == 1 for names,_ in bookings.group_options(driver,trip,db_path))
+
+
+def test_boarding_completion_reporting_and_cost_snapshot(setup_platform,db_path,network,monkeypatch):
+    admin,people,leg = setup_platform
+    driver,rider,outsider,_ = people
+    trip = trips.offer(driver,leg,DAY,db_path=db_path)
+    bookings.request_seat(rider,trip,leg.stop_id,510,550,None,False,db_path)
+    row = bookings.my_journeys(driver,db_path=db_path)[1][0]
+    bid = row["id"]
+    assert bookings.shared_contact(driver,bid,db_path) is None
+    with pytest.raises(PermissionError):
+        bookings.act(outsider,bid,"accept",network=network,db_path=db_path)
+    bookings.act(driver,bid,"accept",network=network,db_path=db_path)
+    amount = bookings.my_journeys(rider,db_path=db_path)[1][0]["fare_paise"]
+    assert amount > 0
+    bookings.act(rider,bid,"confirm",agree=True,db_path=db_path)
+    bookings.consent(rider,bid,True,db_path)
+    assert bookings.shared_contact(driver,bid,db_path) is None
+    bookings.consent(driver,bid,True,db_path)
+    assert bookings.shared_contact(driver,bid,db_path) == "dated1@bmsit.in"
+    bookings.consent(driver,bid,False,db_path)
+    assert bookings.shared_contact(driver,bid,db_path) is None
+    code = safety.issue_boarding(rider,bid,db_path)
+    assert not safety.confirm_boarding(rider,bid,code,db_path)
+    assert not safety.confirm_boarding(driver,bid,"incorrect",db_path)
+    assert safety.confirm_boarding(driver,bid,code,db_path)
+    assert not safety.confirm_boarding(driver,bid,code,db_path)
+    assert not safety.arrive(driver,bid,db_path)
+    assert safety.arrive(rider,bid,db_path)
+    assert not trips.cancel_trip(driver,trip,db_path=db_path)
+    assert bookings.my_journeys(rider,db_path=db_path)[1][0]["fare_paise"] == amount
+    assert safety.rate(rider,bid,4,db_path)
+    case = safety.report(rider,bid,"Other concern","Synthetic report for the test.",db_path)
+    with pytest.raises(PermissionError):
+        safety.report_queue(admin,db_path)
+    with database(db_path) as conn:
+        conn.execute("INSERT INTO moderators VALUES (?)",(admin,))
+    safety.moderate(admin,case,"under_review","Review opened",db_path=db_path)
+    assert safety.report_queue(admin,db_path)[0]["state"] == "under_review"
+    monkeypatch.setattr(config,"PAYMENT_RECORDING_ENABLED",True)
+    safety.settlement(rider,bid,"payer_marked","cash",db_path)
+    safety.settlement(driver,bid,"receipt_confirmed",db_path=db_path)
+    assert safety.settlement_status(rider,bid,db_path)["state"] == "receipt_confirmed"
+
+
+def test_block_clears_pairwise_consent_in_confirmed_journey(setup_platform,db_path,network):
+    _,people,leg = setup_platform
+    driver,rider,*_ = people
+    trip = trips.offer(driver,leg,DAY,db_path=db_path)
+    bookings.request_seat(rider,trip,leg.stop_id,510,550,None,False,db_path)
+    bid = bookings.my_journeys(driver,db_path=db_path)[1][0]["id"]
+    bookings.act(driver,bid,"accept",network=network,db_path=db_path)
+    bookings.act(rider,bid,"confirm",agree=True,db_path=db_path)
+    bookings.consent(driver,bid,True,db_path)
+    bookings.consent(rider,bid,True,db_path)
+    safety.block_booking(rider,bid,db_path)
+    assert bookings.shared_contact(driver,bid,db_path) is None
+    with database(db_path) as conn:
+        assert tuple(conn.execute("SELECT driver_consent_at,rider_consent_at FROM bookings").fetchone()) == (None,None)
+    safety.set_block(rider,driver,False,db_path)
+    assert bookings.shared_contact(driver,bid,db_path) is None
+
+
+def test_published_counts_round_after_threshold(make_user,profile_factory,db_path,network):
+    admin = make_user(admin=True)
+    for _ in range(15):
+        make_user(profile_factory())
+    raw = load_dashboard(admin,network,db_path)
+    assert not published_dashboard(raw).shuttles
+    make_user(profile_factory())
+    published = published_dashboard(load_dashboard(admin,network,db_path))
+    assert published.cells == ()
+    assert published.shuttles and published.shuttles[0].commuters == 15
+    assert set(published.zone_counts.values()) == {15}
+    assert published.impact.adoption_rate is None
+
+
+def test_impact_range_uses_per_person_detour_penalty():
+    low,high = estimate_range(10,20,"petrol","carpool",2)
+    assert high.fuel_saved_litres == 11
+    assert low.fuel_saved_litres == pytest.approx(8.8)
+
+
+def test_streamlit_visitor_and_commuter_navigation(db_path, make_user, test_password, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+    import core.security
+    from functools import partial
+    # AppTest runs the script in-process as __main__. Its initialization resolves
+    # patched module functions and never opens the bundled database.
+    make_user(email="synthetic@bmsit.in")
+    from pages.commuter import account as account_page, mobility
+    import core.db
+    monkeypatch.setattr(core.db,"initialize_database",partial(initialize_database,db_path))
+    monkeypatch.setattr(core.db,"database",lambda path=db_path:database(path))
+    monkeypatch.setattr(account_page,"authenticate",partial(auth.authenticate,db_path=db_path))
+    monkeypatch.setattr(auth,"account_role",partial(auth.account_role,db_path=db_path))
+    monkeypatch.setattr(core.security,"session_epoch",partial(core.security.session_epoch,db_path=db_path))
+    monkeypatch.setattr(account_page,"session_epoch",partial(security.session_epoch,db_path=db_path))
+    monkeypatch.setattr(bookings,"my_journeys",partial(bookings.my_journeys,db_path=db_path))
+    monkeypatch.setattr(mobility,"identity_flags",lambda _user:(None,False))
+    at = AppTest.from_file(config.PROJECT_DIR/"app.py",default_timeout=15).run()
+    assert not at.exception
+    assert at.title[0].value == "BMSMiles"
+    at.text_input[0].set_value("synthetic@bmsit.in")
+    at.text_input[1].set_value(test_password)
+    at.button[0].click().run()
+    assert not at.exception
+    assert any(header.value == "Plan your campus commute" for header in at.header)
+
+
+def test_two_wheeler_booking_requires_stored_passenger_helmet(setup_platform, db_path, network):
+    admin,people,leg = setup_platform
+    driver,rider,*_ = people
+    vid = campus.add_vehicle(driver,"bike","Fixture Bike","Blue","BIKETEST",1,"petrol",40,db_path)
+    campus.review_vehicle(admin,vid,DAY,DAY,db_path)
+    bike_leg = trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,None,1,True)
+    trip = trips.offer(driver,bike_leg,DAY,db_path=db_path)
+    with pytest.raises(ValueError,match="no longer fits"):
+        bookings.request_seat(rider,trip,leg.stop_id,510,550,"bike",False,db_path)
+    assert bookings.request_seat(rider,trip,leg.stop_id,510,550,"bike",True,db_path)
+    bid = bookings.my_journeys(driver,db_path=db_path)[1][0]["id"]
+    bookings.act(driver,bid,"accept",network=network,db_path=db_path)
+    bookings.act(rider,bid,"confirm",agree=True,db_path=db_path)
+
+
+def test_calendar_change_preserves_confirmation_and_blocks_rematching(setup_platform, db_path, network):
+    admin,people,leg = setup_platform
+    driver,rider,other,_ = people
+    trip = trips.offer(driver,leg,DAY,db_path=db_path)
+    bookings.request_seat(rider,trip,leg.stop_id,510,550,None,False,db_path)
+    bid = bookings.my_journeys(driver,db_path=db_path)[1][0]["id"]
+    bookings.act(driver,bid,"accept",network=network,db_path=db_path)
+    bookings.act(rider,bid,"confirm",agree=True,db_path=db_path)
+    trips.set_calendar(admin,DAY,"Synthetic calendar change","event",db_path)
+    row = bookings.my_journeys(rider,db_path=db_path)[1][0]
+    assert row["state"] == "confirmed" and row["reconfirm"]
+    assert not bookings.discover(other,DAY,"inbound",leg.stop_id,510,550,None,False,network,db_path=db_path)
+    assert trips.reconfirm(driver,trip,db_path)
+    assert bookings.discover(other,DAY,"inbound",leg.stop_id,510,550,None,False,network,db_path=db_path)
+
+
+def test_no_synthetic_code_issued_on_unmarked_database(setup_platform, monkeypatch, db_path):
+    _,people,_ = setup_platform
+    monkeypatch.setattr(config,"DEMO_MODE",True)
+    with pytest.raises(PermissionError,match="marked synthetic"):
+        security.issue(people[0],"demo",demo_delivery=lambda *_:None,db_path=db_path)
+

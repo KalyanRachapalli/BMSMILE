@@ -1,0 +1,102 @@
+{
+  "coordinate_notice": "All coordinates are approximate, verify before final submission.",
+  "campus": {
+    "name": "BMSIT&M campus hub",
+    "area": "Avalahalli, Yelahanka",
+    "lat": 13.133,
+    "lon": 77.568
+  },
+  "zones": [
+    {
+      "id": "yelahanka_new_town",
+      "name": "Yelahanka New Town",
+      "lat": 13.097,
+      "lon": 77.576,
+      "adjacent": ["yelahanka_old_town", "vidyaranyapura", "doddaballapur_road"]
+    },
+    {
+      "id": "yelahanka_old_town",
+      "name": "Yelahanka Old Town",
+      "lat": 13.101,
+      "lon": 77.597,
+      "adjacent": ["yelahanka_new_town", "jakkur", "kogilu"]
+    },
+    {
+      "id": "jakkur",
+      "name": "Jakkur",
+      "lat": 13.079,
+      "lon": 77.600,
+      "adjacent": ["yelahanka_old_town", "hebbal", "sahakar_nagar", "thanisandra"]
+    },
+    {
+      "id": "vidyaranyapura",
+      "name": "Vidyaranyapura",
+      "lat": 13.080,
+      "lon": 77.556,
+      "adjacent": ["yelahanka_new_town", "kodigehalli"]
+    },
+    {
+      "id": "hebbal",
+      "name": "Hebbal",
+      "lat": 13.037,
+      "lon": 77.591,
+      "adjacent": ["jakkur", "sahakar_nagar", "kodigehalli"]
+    },
+    {
+      "id": "sahakar_nagar",
+      "name": "Sahakar Nagar",
+      "lat": 13.061,
+      "lon": 77.587,
+      "adjacent": ["jakkur", "hebbal", "kodigehalli"]
+    },
+    {
+      "id": "thanisandra",
+      "name": "Thanisandra",
+      "lat": 13.056,
+      "lon": 77.633,
+      "adjacent": ["jakkur", "kogilu", "hennur"]
+    },
+    {
+      "id": "kogilu",
+      "name": "Kogilu",
+      "lat": 13.106,
+      "lon": 77.623,
+      "adjacent": ["yelahanka_old_town", "thanisandra"]
+    },
+    {
+      "id": "doddaballapur_road",
+      "name": "Doddaballapur Road (Avalahalli stretch)",
+      "lat": 13.149,
+      "lon": 77.562,
+      "adjacent": ["yelahanka_new_town", "rajanukunte"]
+    },
+    {
+      "id": "devanahalli",
+      "name": "Devanahalli",
+      "lat": 13.247,
+      "lon": 77.712,
+      "adjacent": []
+    },
+    {
+      "id": "hennur",
+      "name": "Hennur",
+      "lat": 13.037,
+      "lon": 77.641,
+      "adjacent": ["thanisandra"]
+    },
+    {
+      "id": "rajanukunte",
+      "name": "Rajanukunte",
+      "lat": 13.172,
+      "lon": 77.556,
+      "adjacent": ["doddaballapur_road"]
+    },
+    {
+      "id": "kodigehalli",
+      "name": "Kodigehalli",
+      "lat": 13.061,
+      "lon": 77.568,
+      "adjacent": ["vidyaranyapura", "hebbal", "sahakar_nagar"]
+    }
+  ]
+}

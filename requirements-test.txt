@@ -1,0 +1,4 @@
+-r requirements-web.txt
+-r legacy_streamlit/requirements.txt
+httpx==0.28.1
+

@@ -1,0 +1,34 @@
+{
+  "corridor_notice": "Illustrative zone sequences from outer areas toward campus. Verify road paths before final submission.",
+  "transit_notice": "BMTC bus and metro feeder suggestions use demo placeholders. Verify services before travelling.",
+  "corridors": [
+    {
+      "id": "north",
+      "name": "North",
+      "zone_ids": ["devanahalli", "rajanukunte", "doddaballapur_road"],
+      "bmtc_bus_placeholder": true,
+      "metro_feeder_placeholder": false
+    },
+    {
+      "id": "west",
+      "name": "West",
+      "zone_ids": ["sahakar_nagar", "kodigehalli", "vidyaranyapura", "yelahanka_new_town"],
+      "bmtc_bus_placeholder": true,
+      "metro_feeder_placeholder": false
+    },
+    {
+      "id": "south",
+      "name": "South",
+      "zone_ids": ["hebbal", "jakkur", "yelahanka_old_town", "yelahanka_new_town"],
+      "bmtc_bus_placeholder": true,
+      "metro_feeder_placeholder": true
+    },
+    {
+      "id": "east",
+      "name": "East",
+      "zone_ids": ["hennur", "thanisandra", "kogilu", "yelahanka_old_town"],
+      "bmtc_bus_placeholder": true,
+      "metro_feeder_placeholder": true
+    }
+  ]
+}

@@ -1,0 +1,280 @@
+"""Ride discovery and transactional seat allocation."""
+
+from decimal import Decimal, ROUND_DOWN
+from itertools import combinations, islice
+
+import config
+from core.campus import iso_day, text_field
+from core.db import database
+from core.routing import OfflineRouting
+from core.security import eligible, require_eligible
+from core.trips import HELD, LIVE, TRIP_SELECT, campus_now, clashes, interval, is_future, notify, today, trip_record
+
+
+def blocked(conn, a, b):
+    return conn.execute("""SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR
+                          (blocker_id=? AND blocked_id=?)""",(a,b,b,a)).fetchone() is not None
+
+
+def participants(conn, trip_id):
+    return conn.execute("""SELECT b.*,p.alias FROM bookings b JOIN profiles p ON p.user_id=b.rider_id
+                            WHERE b.trip_id=? AND b.state IN ('accepted','confirmed','boarded','completed')
+                            ORDER BY b.id""",(trip_id,)).fetchall()
+
+
+def fare(trip, network):
+    # Fix contributions at the offered occupancy. The driver absorbs empty seats.
+    route = OfflineRouting().estimate(network,zone_id=trip["zone_id"])
+    total = (Decimal(str(route.distance_km)) * config.ESTIMATED_RUNNING_PAISE_PER_KM[trip["kind"]]).quantize(Decimal("1"), rounding=ROUND_DOWN)
+    return int(total) // (trip["seats"] + 1), int(total) // 2, route
+
+
+def _fit(conn, rider, trip, stop_id, start, end, vehicle_kind, helmets, *, selected=(), own_booking=None):
+    if rider == trip["driver_id"] or not eligible(conn,rider) or not eligible(conn,trip["driver_id"]):
+        return None
+    if trip["status"] != "open" or trip["reconfirm"] or not is_future(trip["day"],trip["end_min"]):
+        return None
+    if not (trip["stop_active"] and trip["campus_active"] and trip["vehicle_active"]
+            and trip["seats"] <= trip["passenger_capacity"]
+            and min(trip["licence_review_until"] or "",trip["vehicle_review_until"] or "") >= trip["day"]):
+        return None
+    if stop_id != trip["stop_id"] or (vehicle_kind and vehicle_kind != trip["kind"]) or (trip["kind"] == "bike" and not helmets):
+        return None
+    profile = conn.execute("SELECT zone_id FROM profiles WHERE user_id=?", (rider,)).fetchone()
+    if profile["zone_id"] != trip["zone_id"]:
+        return None
+    prefs = conn.execute("SELECT role,weekdays,vehicle_kind,no_smoking FROM commuter_preferences WHERE user_id=?", (rider,)).fetchone()
+    if prefs:
+        from datetime import date
+        if (prefs["role"] == "driver" or not prefs["weekdays"] & (1 << date.fromisoformat(trip["day"]).weekday())
+            or (prefs["vehicle_kind"] and prefs["vehicle_kind"] != trip["kind"])):
+            return None
+    if clashes(conn,rider,trip["day"],trip["start_min"],trip["end_min"],omit_trip=trip["id"]):
+        return None
+    existing = participants(conn,trip["id"])
+    group = [row for row in existing if row["id"] != own_booking] + list(selected)
+    if len(group) >= trip["seats"] or blocked(conn,rider,trip["driver_id"]):
+        return None
+    if any(blocked(conn,rider,other["rider_id"]) for other in group):
+        return None
+    if any(blocked(conn,left["rider_id"],right["rider_id"]) for left,right in combinations(group,2)):
+        return None
+    common_start = max([trip["start_min"],start] + [r["start_min"] for r in group])
+    common_end = min([trip["end_min"],end] + [r["end_min"] for r in group])
+    overlap = common_end-common_start
+    if overlap < config.MIN_ARRIVAL_OVERLAP:
+        return None
+    shorter = min(trip["end_min"]-trip["start_min"],end-start)
+    # Shared stop means zero additional pickups and full pickup-convenience credit.
+    score = round(70 + 30 * overlap / shorter, 1)
+    return score, overlap
+
+
+def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, network,
+             *, page=0, db_path=config.DB_PATH, campus_id=None, minimum_seats=1,
+             maximum_paise=None, sort="match", trip_id=None):
+    day = iso_day(day)
+    interval(start,end)
+    if direction not in {"inbound","outbound"} or vehicle_kind not in {None,"car","bike"}:
+        raise ValueError("Choose a supported direction and vehicle type.")
+    with database(db_path) as conn:
+        conn.execute("BEGIN")
+        require_eligible(conn,rider)
+        rows = conn.execute(TRIP_SELECT + """
+            WHERE t.day=? AND t.direction=? AND t.stop_id=? AND t.status='open'
+              AND (? IS NULL OR t.campus_id=?) AND (? IS NULL OR t.id=?)
+              AND t.start_min<=? AND t.end_min>=? AND NOT EXISTS
+              (SELECT 1 FROM bookings b WHERE b.trip_id=t.id AND b.rider_id=?)
+            ORDER BY t.start_min,t.id""", (day,direction,stop_id,campus_id,campus_id,trip_id,trip_id,end-config.MIN_ARRIVAL_OVERLAP,
+                                           start+config.MIN_ARRIVAL_OVERLAP,rider))
+        matches = []
+        for trip in rows:
+            fit = _fit(conn,rider,trip,stop_id,start,end,vehicle_kind,helmets)
+            if fit:
+                cost, high, route = fare(trip,network)
+                available = trip["seats"]-len(participants(conn,trip["id"]))
+                if available < minimum_seats or (maximum_paise is not None and cost > maximum_paise):
+                    continue
+                matches.append({
+                    "id":trip["id"],"alias":trip["alias"],"kind":trip["kind"],"zone":trip["zone_id"],
+                    "start":trip["start_min"],"end":trip["end_min"],"campus":trip["campus_name"],
+                    "available":available,"score":fit[0],"overlap":fit[1],
+                    "fare":cost,"high":high,"distance":route.distance_km,"deadline":trip["deadline"],
+                    "pickup":trip["stop_name"],"day":trip["day"],"direction":trip["direction"],
+                    "stop_id":trip["stop_id"],"campus_id":trip["campus_id"],
+                })
+    order = {
+        "match": lambda m: (-m["score"],-m["overlap"],m["start"],m["id"]),
+        "earliest": lambda m: (m["start"],-m["score"],m["id"]),
+        "cost": lambda m: (m["fare"],-m["score"],m["id"]),
+        "distance": lambda m: (m["distance"],-m["score"],m["id"]),
+    }
+    matches.sort(key=order[sort])
+    return matches[max(0,page)*10:(max(0,page)+1)*10]
+
+
+def request_seat(rider, trip_id, stop_id, start, end, vehicle_kind, helmets, db_path=config.DB_PATH):
+    interval(start,end)
+    with database(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        trip = trip_record(conn,trip_id)
+        if not trip or not _fit(conn,rider,trip,stop_id,start,end,vehicle_kind,helmets):
+            raise ValueError("This journey no longer fits your time, availability or eligibility.")
+        row = conn.execute("""INSERT INTO bookings(trip_id,rider_id,start_min,end_min,state,rider_helmet,vehicle_preference)
+                              VALUES (?,?,?,?,'requested',?,?) ON CONFLICT(trip_id,rider_id) DO NOTHING""",
+                           (trip_id,rider,start,end,int(bool(helmets)),vehicle_kind))
+        if row.rowcount != 1:
+            return False
+        notify(conn,trip["driver_id"],f"request:{row.lastrowid}","A commuter requested a seat. Review My Trips.")
+        return True
+
+
+def _booking(conn, booking_id):
+    row = conn.execute("SELECT * FROM bookings WHERE id=?",(booking_id,)).fetchone()
+    trip = trip_record(conn,row["trip_id"]) if row else None
+    if not row or not trip:
+        raise ValueError("This booking is unavailable.")
+    return row,trip
+
+
+def _booking_fit(conn, row, trip, *, selected=(), own_booking=None):
+    return _fit(conn,row["rider_id"],trip,trip["stop_id"],row["start_min"],row["end_min"],
+                row["vehicle_preference"],bool(row["rider_helmet"]),selected=selected,own_booking=own_booking)
+
+
+def _check_pair(conn, viewer, booking_id):
+    row, trip = _booking(conn,booking_id)
+    if viewer not in (row["rider_id"],trip["driver_id"]):
+        raise PermissionError("Only a booking participant can take this action.")
+    return row, trip
+
+
+def act(user_id, booking_id, action, *, network=None, agree=False, reason="", db_path=config.DB_PATH):
+    reason = text_field(reason,"Reason",180) if reason.strip() else None
+    with database(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row,trip = _check_pair(conn,user_id,booking_id)
+        rider, driver = row["rider_id"], trip["driver_id"]
+        current = row["state"]
+        if action in {"accept","decline"} and user_id == driver and current == "requested":
+            if action == "accept":
+                if not network or not _booking_fit(conn,row,trip):
+                    raise ValueError("This request no longer fits the trip or group. Review capacity and availability.")
+                cost = fare(trip,network)[0]
+                conn.execute("UPDATE bookings SET state='accepted',fare_paise=? WHERE id=?",(cost,booking_id))
+            else:
+                conn.execute("UPDATE bookings SET state='declined' WHERE id=?",(booking_id,))
+            outcome = "declined" if action == "decline" else "accepted"
+            notify(conn,rider,f"{action}:{booking_id}",f"Your seat request was {outcome}. Review My Trips.")
+        elif action == "confirm" and user_id == rider and current == "accepted" and agree:
+            if not _booking_fit(conn,row,trip,own_booking=booking_id):
+                raise ValueError("This booking is no longer eligible to confirm.")
+            conn.execute("UPDATE bookings SET state='confirmed' WHERE id=?",(booking_id,))
+            notify(conn,driver,f"confirm:{booking_id}","A rider confirmed a seat and its estimated contribution.")
+        elif action == "cancel" and current in LIVE:
+            conn.execute("""UPDATE bookings SET state='cancelled',driver_consent_at=NULL,rider_consent_at=NULL,reason=?
+                            WHERE id=?""", (reason,booking_id))
+            notify(conn,driver if user_id == rider else rider,f"cancel:{booking_id}","A seat booking was cancelled.")
+        elif action == "no_show" and current == "confirmed":
+            if is_future(trip["day"],min(1440,trip["end_min"]+config.TRIP_BUFFER_MINUTES)):
+                raise ValueError("Wait until the journey window and waiting period have passed.")
+            conn.execute("""UPDATE bookings SET state='no_show',driver_consent_at=NULL,rider_consent_at=NULL
+                            WHERE id=?""",(booking_id,))
+            notify(conn,driver if user_id == rider else rider,f"no-show:{booking_id}","A participant recorded a no-show. You can submit a report for review.")
+        else:
+            raise ValueError("This action is unavailable in the current booking state.")
+    return True
+
+
+def expire(db_path=config.DB_PATH):
+    now = campus_now()
+    day, minute = now.date().isoformat(), now.hour*60+now.minute
+    with database(db_path) as conn:
+        conn.execute("""UPDATE bookings SET state='expired',driver_consent_at=NULL,rider_consent_at=NULL
+                        WHERE state IN ('requested','accepted') AND EXISTS
+                        (SELECT 1 FROM trips t WHERE t.id=bookings.trip_id AND (t.day<? OR (t.day=? AND t.end_min<=?)))""",
+                     (day,day,minute))
+
+
+def group_options(driver, trip_id, db_path=config.DB_PATH):
+    with database(db_path) as conn:
+        conn.execute("BEGIN")
+        trip = trip_record(conn,trip_id)
+        if not trip or trip["driver_id"] != driver:
+            raise PermissionError("Only this trip’s driver can review groups.")
+        candidates = list(conn.execute("""SELECT b.*,p.alias FROM bookings b JOIN profiles p ON p.user_id=b.rider_id
+                                     WHERE b.trip_id=? AND b.state='requested' ORDER BY b.id LIMIT 100""",(trip_id,)))
+        ranked = []
+        for row in candidates:
+            fit = _booking_fit(conn,row,trip)
+            if fit:
+                ranked.append((row,fit))
+        ranked.sort(key=lambda item:(-item[1][0],-item[1][1],item[0]["id"]))
+        options = {}
+        for seed, _ in islice(ranked, 12):
+            chosen = [seed]
+            for candidate, _ in ranked:
+                if candidate["id"] != seed["id"] and _booking_fit(conn,candidate,trip,selected=chosen):
+                    chosen.append(candidate)
+            combined = list(participants(conn,trip_id)) + chosen
+            start = max([trip["start_min"]] + [row["start_min"] for row in combined])
+            end = min([trip["end_min"]] + [row["end_min"] for row in combined])
+            key = tuple(sorted(row["id"] for row in chosen))
+            options[key] = (tuple(row["alias"] for row in chosen),end-start)
+        return [options[key] for key in sorted(options,key=lambda k:(-len(k),-options[k][1],k))[:3]]
+
+
+def consent(user_id, booking_id, share, db_path=config.DB_PATH):
+    with database(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row,trip = _check_pair(conn,user_id,booking_id)
+        if not share:
+            conn.execute("UPDATE bookings SET driver_consent_at=NULL,rider_consent_at=NULL WHERE id=?",(booking_id,))
+        else:
+            if row["state"] not in {"confirmed","boarded"} or blocked(conn,row["rider_id"],trip["driver_id"]):
+                raise PermissionError("Contact sharing requires confirmation and an unblocked relationship.")
+            require_eligible(conn,row["rider_id"])
+            require_eligible(conn,trip["driver_id"])
+            field = "rider_consent_at" if user_id == row["rider_id"] else "driver_consent_at"
+            conn.execute(f"UPDATE bookings SET {field}=CURRENT_TIMESTAMP WHERE id=?",(booking_id,))
+
+
+def shared_contact(user_id, booking_id, db_path=config.DB_PATH):
+    with database(db_path) as conn:
+        conn.execute("BEGIN")
+        row,trip = _check_pair(conn,user_id,booking_id)
+        if (row["state"] in {"confirmed","boarded"} and row["driver_consent_at"] and row["rider_consent_at"]
+            and eligible(conn,row["rider_id"]) and eligible(conn,trip["driver_id"])
+            and not blocked(conn,row["rider_id"],trip["driver_id"])):
+            peer = trip["driver_id"] if user_id == row["rider_id"] else row["rider_id"]
+            return conn.execute("SELECT email FROM contact_details WHERE user_id=?",(peer,)).fetchone()[0]
+    return None
+
+
+def my_journeys(user_id, *, page=0, db_path=config.DB_PATH):
+    with database(db_path) as conn:
+        rides = conn.execute(TRIP_SELECT + """ WHERE t.driver_id=?
+                ORDER BY t.day>=? DESC, CASE WHEN t.day>=? THEN t.day END, t.day DESC,t.start_min
+                LIMIT 15 OFFSET ?""",(user_id,today().isoformat(),today().isoformat(),15*max(page,0))).fetchall()
+        rows = conn.execute("""
+            SELECT b.*, t.driver_id,t.day,t.direction,t.start_min AS trip_start,t.end_min AS trip_end,
+                   t.reconfirm,t.status AS trip_status,v.kind,v.model,v.colour,
+                   CASE WHEN b.state IN ('confirmed','boarded','completed') THEN s.name END AS stop_name,
+                   c.name AS campus_name,CASE WHEN b.rider_id=? THEN driver.alias ELSE rider.alias END AS peer_alias
+            FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN vehicles v ON v.id=t.vehicle_id
+            JOIN campus_stops s ON s.id=t.stop_id JOIN campus_stops c ON c.id=t.campus_id
+            JOIN profiles driver ON driver.user_id=t.driver_id JOIN profiles rider ON rider.user_id=b.rider_id
+            WHERE ? IN (t.driver_id,b.rider_id) ORDER BY t.day>=? DESC,t.day DESC,b.id DESC LIMIT 30 OFFSET ?
+        """,(user_id,user_id,today().isoformat(),30*max(page,0))).fetchall()
+    return rides,rows
+
+
+def completed_counts(user_id, db_path=config.DB_PATH):
+    with database(db_path) as conn:
+        return {row["month"]:row["journeys"] for row in conn.execute("""
+            SELECT substr(t.day,1,7) AS month,count(DISTINCT t.id) AS journeys
+            FROM trips t JOIN bookings b ON b.trip_id=t.id
+            WHERE b.state='completed' AND ? IN (t.driver_id,b.rider_id)
+            GROUP BY month ORDER BY month
+        """,(user_id,))}
+

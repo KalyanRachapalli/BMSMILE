@@ -1,0 +1,42 @@
+"""Editable project defaults."""
+
+import os
+from pathlib import Path
+
+PROJECT_DIR = Path(__file__).resolve().parent
+DATA_DIR = PROJECT_DIR / "data"
+ORIGINAL_DB_PATH = DATA_DIR / "mobility.db"
+DB_PATH = Path(os.environ.get("MOBILITY_DB_PATH", str(DATA_DIR / "bmsmiles-development.db")))
+DEMO_MODE = os.environ.get("BMSMILES_DEMO", "").lower() in {"1", "true"}
+REAL_TRIPS_ENABLED = os.environ.get("BMSMILES_ENABLE_REAL_TRIPS") == "1"
+ZONES_PATH = DATA_DIR / "zones.json"
+CORRIDORS_PATH = DATA_DIR / "corridors.json"
+
+COLLEGE_EMAIL_DOMAIN = os.environ.get("MOBILITY_EMAIL_DOMAIN", "bmsit.in")
+MIN_ARRIVAL_OVERLAP = 15
+MATCH_WEIGHTS = {"zone": 40, "arrival": 30, "role": 20, "seats_and_switch": 10}
+CORRIDOR_MATCH_FRACTION = 0.75
+ADJACENT_MATCH_FRACTION = 0.50
+ACTIVE_TRAVEL_MAX_KM = 3.0
+
+CAMPUS_TIMEZONE = "Asia/Kolkata"
+EARTH_RADIUS_KM = 6371.0
+ROAD_FACTOR = 1.3
+WORKING_DAYS_PER_MONTH = 22
+TRIPS_PER_WORKING_DAY = 2
+FUEL_PRICE_INR_PER_LITRE = {"petrol": 102.0, "diesel": 90.0}
+CO2_KG_PER_LITRE = {"petrol": 2.31, "diesel": 2.68}
+DEFAULT_BASELINE_FUEL = "petrol"
+DEFAULT_BASELINE_MILEAGE_KM_PER_LITRE = 15.0
+DEFAULT_CARPOOL_SIZE = 2
+TREE_KG_CO2_PER_YEAR = 60.0
+
+ANONYMITY_K = 3
+SHUTTLE_THRESHOLD = 15
+ADMIN_ARRIVAL_WINDOW_MINUTES = 30
+ADMIN_COUNT_INCREMENT = 5
+TRIP_BUFFER_MINUTES = 45
+TRIP_LOOKAHEAD_DAYS = 14
+ESTIMATED_RUNNING_PAISE_PER_KM = {"car": 850, "bike": 300}
+PAYMENT_RECORDING_ENABLED = os.environ.get("BMSMILES_MANUAL_SETTLEMENTS") == "1"
+IMPACT_DETOUR_RATIO = 0.20
