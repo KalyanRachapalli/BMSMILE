@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 import config
-from core import bookings, campus, security, trips
+from core import bookings, campus, mail, notifications, security, trips
 from core.db import database, initialize_database
 from core.zones import CommuteNetwork
 from . import accounts, coordination, journey, operations
@@ -41,18 +41,28 @@ def create_app(path=None, assets=None):
                 try:
                     await asyncio.to_thread(trips.materialize,path)
                     await asyncio.to_thread(bookings.expire,path)
+                    await asyncio.to_thread(notifications.maybe_remind,db_path=path)
                 except (sqlite3.Error, ValueError):
                     LOG.warning("Scheduled journey maintenance could not complete.")
                 await asyncio.sleep(60)
-        task = asyncio.create_task(maintain())
+        async def send_mail():
+            while True:
+                try:
+                    await asyncio.to_thread(mail.deliver_due,path)
+                except sqlite3.Error:
+                    LOG.warning("Could not process the ride email queue.")
+                await asyncio.sleep(30)
+        tasks = [asyncio.create_task(maintain())]
+        if security.smtp_configured():
+            tasks.append(asyncio.create_task(send_mail()))
+        else:
+            LOG.info("SMTP is not configured. Ride emails are disabled.")
         try:
             yield
         finally:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             app.state.context.engine.dispose()
 
     app = FastAPI(title="BMSMiles",version="1.0",docs_url="/api/docs",openapi_url="/api/openapi.json",redoc_url=None,lifespan=life)

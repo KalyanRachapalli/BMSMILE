@@ -230,7 +230,6 @@ def decision(request_id:int,decision:str,request:Request,actor=Depends(commuter)
 @router.get("/notifications")
 def inbox(request:Request,actor=Depends(commuter)):
     path=ctx(request).path
-    notifications.maybe_remind(actor.id,path)
     pref=notifications.preferences(actor.id,path)
     return {"items":[dict(row) for row in safety.inbox(actor.id,path)],"preferences":dict(pref) if pref else None}
 

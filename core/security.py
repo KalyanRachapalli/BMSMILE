@@ -106,13 +106,17 @@ def smtp_configured():
 
 
 def smtp_deliver(email, code):
+    deliver_email(email, "Your BMSMiles code", f"Your BMSMiles code is {code}. It expires in 15 minutes.")
+
+
+def deliver_email(email, subject, body):
     if not smtp_configured():
         raise ValueError("SMTP delivery is not configured.")
     message = EmailMessage()
     message["From"] = os.environ["BMSMILES_SMTP_FROM"]
     message["To"] = email
-    message["Subject"] = "Your BMSMiles code"
-    message.set_content(f"Your BMSMiles code is {code}. It expires in 15 minutes.")
+    message["Subject"] = subject
+    message.set_content(body)
     context = ssl.create_default_context()
     port = int(os.environ.get("BMSMILES_SMTP_PORT", "465"))
     with smtplib.SMTP_SSL(os.environ["BMSMILES_SMTP_HOST"], port, timeout=10, context=context) as smtp:

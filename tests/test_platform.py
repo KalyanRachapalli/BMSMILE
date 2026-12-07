@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 import config
-from core import auth, bookings, campus, safety, security, trips
+from core import auth, bookings, campus, mail, notifications, safety, security, trips
 from core.admin import load_dashboard, published_dashboard
 from core.db import database, initialize_database
 from core.impact import estimate_range
@@ -170,6 +170,41 @@ def test_editing_validates_and_notifies_affected_pending_requests(setup_platform
     bookings.act(other,identifier,"confirm",agree=True,db_path=db_path)
     with pytest.raises(ValueError, match="confirmed"):
         trips.edit_dated(driver,ride,changed,db_path)
+
+
+def test_queued_ride_emails_and_background_reminders(setup_platform, db_path, network, monkeypatch):
+    _, (driver,rider,quiet,_), leg = setup_platform
+    monkeypatch.setattr(security,"smtp_configured",lambda:True)
+    sent = []
+
+    def send(*args):
+        sent.append(args)
+        raise OSError("simulated relay failure")
+
+    monkeypatch.setattr(security,"deliver_email",send)
+    monkeypatch.setattr(notifications,"campus_now",trips.campus_now)
+    notifications.save(driver,True,500,600,db_path)
+    notifications.save(quiet,True,db_path=db_path,email_notifications=False)
+    ride = trips.offer(driver,leg,DAY,db_path=db_path)
+    assert bookings.request_seat(rider,ride,leg.stop_id,510,560,None,False,db_path)
+    with database(db_path) as conn:
+        identifier = conn.execute("SELECT id FROM bookings").fetchone()[0]
+    bookings.act(driver,identifier,"accept",network=network,db_path=db_path)
+    bookings.act(rider,identifier,"confirm",agree=True,db_path=db_path)
+    notifications.maybe_remind(db_path=db_path)
+    notifications.maybe_remind(db_path=db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT user_id FROM notifications WHERE event_key LIKE 'reminder:%'").fetchone()[0] == rider
+        for i,event in enumerate(("decline","driver-cancel","cancel","no-show","driver-edit")):
+            trips.notify(conn,rider,f"{event}:test{i}","Test notice")
+        trips.notify(conn,quiet,"accept:opt-out","Test notice")
+        assert conn.execute("SELECT count(*) FROM notification_email_outbox").fetchone()[0] == 7
+    assert not sent
+    mail.deliver_due(db_path,limit=1)
+    assert len(sent) == 1
+    with database(db_path) as conn:
+        assert conn.execute("SELECT status,attempts FROM notification_email_outbox ORDER BY notification_id").fetchone()[:] == ("pending",1)
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (identifier,)).fetchone()[0] == "confirmed"
 
 
 def test_original_is_not_the_default_and_unsupported_migration_is_rejected(tmp_path):

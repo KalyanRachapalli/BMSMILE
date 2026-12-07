@@ -180,6 +180,7 @@ class Settlement(Payload):
 
 class Reminders(Payload):
     reminders: bool
+    email_notifications: bool = True
     quiet_start: int | None = Field(default=None,ge=0,lt=1440)
     quiet_end: int | None = Field(default=None,ge=0,lt=1440)
 

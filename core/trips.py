@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import config
 from core.campus import iso_day, text_field
 from core.db import database
+from core.mail import enqueue
 from core.security import eligible, require_admin, require_eligible
 
 LIVE = ("requested", "accepted", "confirmed")
@@ -109,8 +110,10 @@ def is_future(day, end_min):
 
 
 def notify(conn, user_id, key, message):
-    conn.execute("INSERT OR IGNORE INTO notifications (user_id,event_key,message) VALUES (?,?,?)",
-                 (user_id,key,message))
+    result = conn.execute("INSERT OR IGNORE INTO notifications (user_id,event_key,message) VALUES (?,?,?)",
+                          (user_id,key,message))
+    if result.rowcount:
+        enqueue(conn, user_id, result.lastrowid, key)
 
 
 def _leg_check(conn, driver_id, leg, day):
