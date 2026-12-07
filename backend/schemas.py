@@ -109,6 +109,10 @@ class Offer(Leg):
     weekdays: int = Field(default=0,ge=0,le=127)
 
 
+class EditOffer(Leg):
+    cancel_request_ids: tuple[int, ...] = ()
+
+
 class Window(Payload):
     start: int = Field(ge=0,lt=1440)
     end: int = Field(ge=1,le=1440)

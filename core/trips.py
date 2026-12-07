@@ -240,7 +240,22 @@ def materialize(db_path=config.DB_PATH):
         return _materialize(conn, today())
 
 
-def edit_dated(user_id, trip_id, leg, db_path=config.DB_PATH):
+def _pending_requests(conn, trip_id):
+    return conn.execute("""
+        SELECT b.id,b.rider_id,p.alias FROM bookings b JOIN profiles p ON p.user_id=b.rider_id
+        WHERE b.trip_id=? AND b.state='requested' ORDER BY b.id
+    """, (trip_id,)).fetchall()
+
+
+def edit_requests(user_id, trip_id, db_path=config.DB_PATH):
+    with database(db_path) as conn:
+        trip = trip_record(conn, trip_id)
+        if not trip or trip["driver_id"] != user_id:
+            raise PermissionError("Only the driver can edit this trip.")
+        return [{"id":row["id"],"alias":row["alias"]} for row in _pending_requests(conn, trip_id)]
+
+
+def edit_dated(user_id, trip_id, leg, db_path=config.DB_PATH, *, cancel_request_ids=()):
     with database(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         trip = trip_record(conn,trip_id)
@@ -251,11 +266,21 @@ def edit_dated(user_id, trip_id, leg, db_path=config.DB_PATH):
         _leg_check(conn,user_id,leg,trip["day"])
         if not is_future(trip["day"], leg.end_min):
             raise ValueError("The replacement window has already ended.")
-        if conn.execute("""SELECT 1 FROM bookings WHERE trip_id=? AND state NOT IN
-                          ('declined','cancelled','expired','no_show')""",(trip_id,)).fetchone():
-            raise ValueError("There are open or completed bookings. Keep this trip or cancel it explicitly.")
+        if _leg_values(leg) == tuple(trip[field] for field in TRIP_FIELDS) and leg.route == pickup_ids(conn, trip_id):
+            return
+        if conn.execute("""SELECT 1 FROM bookings WHERE trip_id=? AND state IN
+                          ('accepted','confirmed','boarded','completed','completed_unverified')""",(trip_id,)).fetchone():
+            raise ValueError("There are accepted, confirmed, or completed bookings. Keep this trip or cancel it explicitly.")
         if clashes(conn,user_id,trip["day"],leg.start_min,leg.end_min,omit_trip=trip_id):
             raise ValueError("The updated trip would overlap another journey.")
+        pending = _pending_requests(conn, trip_id)
+        if {row["id"] for row in pending} != set(cancel_request_ids):
+            raise ValueError("The pending requests changed. Review the list before saving the edit.")
+        for row in pending:
+            conn.execute("UPDATE bookings SET state='cancelled',reason='The driver edited the ride.' WHERE id=?",
+                         (row["id"],))
+            notify(conn,row["rider_id"],f"driver-edit:{row['id']}",
+                   "The driver changed the ride and cancelled your pending request. Search again to review the new offer.")
         assignments = ",".join(f"{name}=?" for name in TRIP_FIELDS)
         conn.execute(f"UPDATE trips SET {assignments} WHERE id=?", (*_leg_values(leg),trip_id))
         _save_ride_stops(conn, trip_id, leg.route)

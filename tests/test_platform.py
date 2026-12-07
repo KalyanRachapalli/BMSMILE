@@ -145,6 +145,33 @@ def test_confirmation_deadline_releases_capacity_and_notifies(setup_platform, db
     assert bookings.confirmation_deadline({"day":str(DAY),"start_min":660}) == int((now+timedelta(minutes=90)).timestamp())
 
 
+def test_editing_validates_and_notifies_affected_pending_requests(setup_platform, db_path, network):
+    _, (driver, rider, other, _), leg = setup_platform
+    ride = trips.offer(driver, leg, DAY, db_path=db_path)
+    changed = replace(leg, end_min=570)
+    trips.edit_dated(driver, ride, changed, db_path)
+    assert bookings.request_seat(rider,ride,leg.stop_id,510,560,None,False,db_path)
+    pending = trips.edit_requests(driver,ride,db_path)
+    assert len(pending) == 1
+    with pytest.raises(PermissionError):
+        trips.edit_requests(other,ride,db_path)
+    trips.edit_dated(driver, ride, changed, db_path)  # No-op preserves the request.
+    with pytest.raises(ValueError, match="Review the list"):
+        trips.edit_dated(driver,ride,leg,db_path)
+    trips.edit_dated(driver,ride,leg,db_path,cancel_request_ids=[pending[0]["id"]])
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (pending[0]["id"],)).fetchone()[0] == "cancelled"
+        assert conn.execute("SELECT 1 FROM notifications WHERE user_id=? AND event_key LIKE 'driver-edit:%'", (rider,)).fetchone()
+    assert bookings.request_seat(other,ride,leg.stop_id,510,560,None,False,db_path)
+    identifier = trips.edit_requests(driver,ride,db_path)[0]["id"]
+    bookings.act(driver,identifier,"accept",network=network,db_path=db_path)
+    with pytest.raises(ValueError, match="accepted"):
+        trips.edit_dated(driver,ride,changed,db_path)
+    bookings.act(other,identifier,"confirm",agree=True,db_path=db_path)
+    with pytest.raises(ValueError, match="confirmed"):
+        trips.edit_dated(driver,ride,changed,db_path)
+
+
 def test_original_is_not_the_default_and_unsupported_migration_is_rejected(tmp_path):
     assert config.DB_PATH.resolve() != config.ORIGINAL_DB_PATH.resolve()
     path = tmp_path/"version.db"

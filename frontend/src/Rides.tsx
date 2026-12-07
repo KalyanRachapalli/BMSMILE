@@ -141,6 +141,13 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
  const [step,setStep]=useState(0)
  const [days,setDays]=useState(0)
  const [date,setDate]=useState(current?.day??net.today)
+ const [agreedRequests,setAgreedRequests]=useState('')
+ const editRequests=useQuery({
+  queryKey:['edit-requests',current?.id],enabled:!!current,
+  queryFn:()=>api<{id:number;alias:string}[]>('/rides/'+current?.id+'/edit-requests'),
+ })
+ const pending=editRequests.data??[]
+ const pendingKey=pending.map(request=>request.id).join(',')
  const [pricing,setPricing]=useState<{distance:number;contribution:number}|null>(null)
  const [leg,setLeg]=useState<Leg>(current?{vehicle_id:current.vehicle_id,stop_id:current.stop_id,stop_ids:current.stop_ids?.length?current.stop_ids:[current.stop_id],campus_id:current.campus_id,direction:current.direction,start_min:current.start_min,end_min:current.end_min,deadline:current.deadline,seats:current.seats,helmets:!!current.helmets,detour_km:current.detour_km}:{vehicle_id:vehicles[0].id,stop_id:preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id,stop_ids:[preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id],campus_id:preferredPoint(hubs,prefs?.preferred_campus_id)??hubs[0].id,direction:'inbound',start_min:profile?.arrival_start??510,end_min:profile?.arrival_end??540,deadline:null,seats:Math.min(vehicles[0].passenger_capacity,profile?.seats_offered||1),helmets:false,detour_km:prefs?.preferred_detour_km??0})
  const routeOptions=net.stops.filter(point=>point.zone_id!==null&&(
@@ -166,8 +173,9 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
   e.preventDefault()
   if(step===0){setStep(1);return}
   if(step===1){const value=await action.run<{distance:number;contribution:number}>('/rides/quote',leg,'POST','');if(value){setPricing(value);setStep(2)}return}
-  const response=await action.run(current?'/rides/'+current.id:'/rides',current?leg:{...leg,day:date,weekdays:days},current?'PUT':'POST')
+  const response=await action.run(current?'/rides/'+current.id:'/rides',current?{...leg,cancel_request_ids:pending.map(request=>request.id)}:{...leg,day:date,weekdays:days},current?'PUT':'POST')
   if(response)navigate('/trips')
+  else if(current){setAgreedRequests('');void editRequests.refetch()}
  }
  return <div className="map-layout offer-layout"><div className="panel search-panel"><ol className="progress">{['Route & time','Vehicle & seats','Review'].map((name,i)=><li key={name} aria-current={i===step?'step':undefined}><b>{i+1}</b>{name}</li>)}</ol><form className="form-stack" onSubmit={next}>
  {step===0&&<><Field label="Direction"><select value={leg.direction} onChange={e=>changeDirection(e.target.value)}><option value="inbound">To campus</option><option value="outbound">From campus</option></select></Field>
@@ -196,6 +204,12 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
  <Field label="Passenger seats"><input type="number" min={1} max={vehicle?.passenger_capacity||1} value={leg.seats} onChange={e=>set('seats',+e.target.value)} required/></Field>{vehicle?.kind==='bike'&&<Check required checked={leg.helmets} onChange={e=>set('helmets',e.target.checked)}>Both people will have a helmet</Check>}
  <Field label="Detour tolerance (km)" help="Saved with the offer. Current discovery matches riders at the same stop."><input type="number" min={0} max={30} step="any" value={leg.detour_km} onChange={e=>set('detour_km',+e.target.value)} required/></Field></>}
  {step===2&&<div className="review"><Badge>{days?'Recurring ride':'One-time ride'}</Badge><h3>{itinerary.join(' → ')}</h3><p>{direction(leg.direction)} · {dateLabel(date)} · {clock(leg.start_min)}–{clock(leg.end_min)}</p><p>{vehicle?.model} · {leg.seats} passenger {leg.seats===1?'seat':'seats'}</p>{pricing&&<p><strong>{money(pricing.contribution)}</strong> estimate per passenger · approx. {pricing.distance.toFixed(1)} km</p>}<p className="muted">The driver covers empty seats. Route distances are illustrative estimates.</p></div>}
- <Feedback {...action}/><div className="actions">{step>0&&<Button kind="secondary" type="button" onClick={()=>setStep(step-1)}><ArrowLeft size={16}/> Back</Button>}<Button type="submit" disabled={action.pending||leg.end_min-leg.start_min<15}>{step<2?'Continue':current?'Save ride changes':'Publish ride'} <ArrowRight size={16}/></Button></div></form></div><div className="desktop-map">{map(net,leg.stop_id,leg.campus_id)}</div></div>
+ {step===2&&current&&pending.length>0&&<div className="notice form-stack">
+  <b>Saving a change cancels these pending requests</b>
+  <ul>{pending.map(request=><li key={request.id}>{request.alias} (request #{request.id})</li>)}</ul>
+  <Check checked={agreedRequests===pendingKey} onChange={e=>setAgreedRequests(e.target.checked?pendingKey:'')}>Cancel these requests and notify the riders</Check>
+ </div>}
+ {step===2&&current&&editRequests.isError&&<Feedback error={editRequests.error.message}/>}
+ <Feedback {...action}/><div className="actions">{step>0&&<Button kind="secondary" type="button" onClick={()=>setStep(step-1)}><ArrowLeft size={16}/> Back</Button>}<Button type="submit" disabled={action.pending||leg.end_min-leg.start_min<15||Boolean(current&&step===2&&(!editRequests.isSuccess||pending.length&&agreedRequests!==pendingKey))}>{step<2?'Continue':current?'Save ride changes':'Publish ride'} <ArrowRight size={16}/></Button></div></form></div><div className="desktop-map">{map(net,leg.stop_id,leg.campus_id)}</div></div>
 }
 

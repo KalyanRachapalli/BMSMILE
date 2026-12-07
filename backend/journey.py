@@ -64,9 +64,15 @@ def quote(data:s.Leg,request:Request,actor=Depends(eligible)):
     return {"contribution":contribution,"two_occupants":two_occupants,"distance":route.distance_km}
 
 
+@router.get("/rides/{ride_id}/edit-requests")
+def edit_requests(ride_id:int,request:Request,actor=Depends(eligible)):
+    return trips.edit_requests(actor.id,ride_id,ctx(request).path)
+
+
 @router.put("/rides/{ride_id}")
-def edit(ride_id:int,data:s.Leg,request:Request,actor=Depends(eligible)):
-    return success(trips.edit_dated(actor.id,ride_id,trips.Leg(**data.model_dump()),ctx(request).path))
+def edit(ride_id:int,data:s.EditOffer,request:Request,actor=Depends(eligible)):
+    leg = trips.Leg(**data.model_dump(exclude={"cancel_request_ids"}))
+    return success(trips.edit_dated(actor.id,ride_id,leg,ctx(request).path,cancel_request_ids=data.cancel_request_ids))
 
 
 @router.post("/rides/{ride_id}/cancel")
