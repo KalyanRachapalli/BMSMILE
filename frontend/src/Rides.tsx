@@ -113,14 +113,14 @@ export function Find(){
  {input&&<form className="inline-form" onSubmit={e=>{e.preventDefault();void action.run('/saved-searches',{...input,title:new FormData(e.currentTarget).get('title')})}}><Field label="Search name"><input name="title" maxLength={40} required/></Field><Button kind="secondary" disabled={action.pending}>Save search</Button></form>}<Feedback error={saved.error?.message||action.error} message={action.message}/></details></section>
  <section className="ride-results"><header><h2>{input?'Compatible rides':'Search results'}</h2><Button kind="secondary" onClick={()=>setShowMap(!showMap)}>{showMap?'Hide map':'Show map'}</Button></header>
  {showMap&&map(net,selected?.stop_id||input?.stop_id,selected?.campus_id||input?.campus_id||undefined)}
- {input&&result.isPending?<Loading/>:result.error?<Feedback error={result.error.message}/>:result.data?.length?result.data.map(ride=><RideCard key={ride.id} ride={ride} open={()=>setSelected(ride)}/>):<Empty title={input?'No compatible rides on this page':'Set your commute details'} icon="pin"><p>{input?'Try another date or a wider campus window. Both commuters must use the same pickup stop.':'Select a pickup stop and date to see available campus rides.'}</p></Empty>}
+ {input&&result.isPending?<Loading/>:result.error?<Feedback error={result.error.message}/>:result.data?.length?result.data.map(ride=><RideCard key={ride.id} ride={ride} open={()=>setSelected(ride)}/>):<Empty title={input?'No compatible rides on this page':'Set your commute details'} icon="pin"><p>{input?'Try another date or a wider campus window. Choose a pickup listed on the ride.':'Select a pickup stop and date to see available campus rides.'}</p></Empty>}
  {input&&(input.page>0||result.data?.length===10)&&<div className="actions">{input.page>0&&<Button kind="secondary" onClick={()=>setInput({...input,page:input.page-1})}>Previous page</Button>}{result.data?.length===10&&<Button kind="secondary" onClick={()=>setInput({...input,page:input.page+1})}>Next page</Button>}</div>}
  <details className="panel interest-panel"><summary>Record commute interest</summary><p className="muted">Help campus planning by recording the weekday window you need.</p><form className="form-stack" onSubmit={interest}><div className="form-grid"><Field label="Interest start"><input type="time" name="start" defaultValue={inputClock((input||defaultSearch).start)} required/></Field><Field label="Interest end"><input type="time" name="end" defaultValue={inputClock((input||defaultSearch).end)} required/></Field></div><Button disabled={action.pending}>Save interest</Button><Feedback {...action}/></form></details>
  </section></div>{selected&&input&&<RideDetail selected={selected} search={input} close={()=>setSelected(null)}/>}</>}
  </section>
 }
 
-interface Leg {vehicle_id:number;stop_id:number;campus_id:number;direction:string;start_min:number;end_min:number;deadline:number|null;seats:number;helmets:boolean;detour_km:number}
+interface Leg {vehicle_id:number;stop_id:number;stop_ids:number[];campus_id:number;direction:string;start_min:number;end_min:number;deadline:number|null;seats:number;helmets:boolean;detour_km:number}
 export function Offer(){
  const net=useNetwork().data
  const saved=useProfile().data
@@ -141,9 +141,26 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
  const [days,setDays]=useState(0)
  const [date,setDate]=useState(current?.day??net.today)
  const [pricing,setPricing]=useState<{distance:number;contribution:number}|null>(null)
- const [leg,setLeg]=useState<Leg>(current?{vehicle_id:current.vehicle_id,stop_id:current.stop_id,campus_id:current.campus_id,direction:current.direction,start_min:current.start_min,end_min:current.end_min,deadline:current.deadline,seats:current.seats,helmets:!!current.helmets,detour_km:current.detour_km}:{vehicle_id:vehicles[0].id,stop_id:preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id,campus_id:preferredPoint(hubs,prefs?.preferred_campus_id)??hubs[0].id,direction:'inbound',start_min:profile?.arrival_start??510,end_min:profile?.arrival_end??540,deadline:null,seats:Math.min(vehicles[0].passenger_capacity,profile?.seats_offered||1),helmets:false,detour_km:prefs?.preferred_detour_km??0})
+ const [leg,setLeg]=useState<Leg>(current?{vehicle_id:current.vehicle_id,stop_id:current.stop_id,stop_ids:current.stop_ids?.length?current.stop_ids:[current.stop_id],campus_id:current.campus_id,direction:current.direction,start_min:current.start_min,end_min:current.end_min,deadline:current.deadline,seats:current.seats,helmets:!!current.helmets,detour_km:current.detour_km}:{vehicle_id:vehicles[0].id,stop_id:preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id,stop_ids:[preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id],campus_id:preferredPoint(hubs,prefs?.preferred_campus_id)??hubs[0].id,direction:'inbound',start_min:profile?.arrival_start??510,end_min:profile?.arrival_end??540,deadline:null,seats:Math.min(vehicles[0].passenger_capacity,profile?.seats_offered||1),helmets:false,detour_km:prefs?.preferred_detour_km??0})
+ const routeOptions=net.stops.filter(point=>point.zone_id!==null&&(
+  point.zone_id===profile?.zone_id||net.corridors.some(corridor=>
+   corridor.zone_ids.includes(profile?.zone_id||'')&&corridor.zone_ids.includes(point.zone_id!)
+  )
+ ))
+ const routeNames=leg.stop_ids.map(id=>routeOptions.find(point=>point.id===id)?.name)
+ const hubName=hubs.find(point=>point.id===leg.campus_id)?.name
+ const itinerary=leg.direction==='inbound'?[...routeNames,hubName]:[hubName,...routeNames]
  const vehicle=vehicles.find(v=>v.id===leg.vehicle_id)
  const set=<K extends keyof Leg,>(key:K,value:Leg[K])=>setLeg(old=>({...old,[key]:value}))
+ function setPickups(ids:number[]){
+  setLeg(previous=>({...previous,stop_ids:ids,stop_id:ids[0]}))
+ }
+ function changeDirection(value:string){
+  setLeg(previous=>{
+   const ids=[...previous.stop_ids].reverse()
+   return {...previous,direction:value,deadline:null,stop_ids:ids,stop_id:ids[0]}
+  })
+ }
  async function next(e:React.FormEvent){
   e.preventDefault()
   if(step===0){setStep(1);return}
@@ -152,8 +169,23 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
   if(response)navigate('/trips')
  }
  return <div className="map-layout offer-layout"><div className="panel search-panel"><ol className="progress">{['Route & time','Vehicle & seats','Review'].map((name,i)=><li key={name} aria-current={i===step?'step':undefined}><b>{i+1}</b>{name}</li>)}</ol><form className="form-stack" onSubmit={next}>
- {step===0&&<><Field label="Direction"><select value={leg.direction} onChange={e=>setLeg({...leg,direction:e.target.value,deadline:null})}><option value="inbound">To campus</option><option value="outbound">From campus</option></select></Field>
- <Field label="Residential stop"><select value={leg.stop_id} onChange={e=>set('stop_id',+e.target.value)}>{stops.map(p=><option key={p.id} value={p.id}>{p.name}{p.community_added?' (commuter added)':''}</option>)}</select></Field>
+ {step===0&&<><Field label="Direction"><select value={leg.direction} onChange={e=>changeDirection(e.target.value)}><option value="inbound">To campus</option><option value="outbound">From campus</option></select></Field>
+ <p className="muted">List up to four residential stops in travel order. The stop at your home end must be in your saved zone.</p>
+ {leg.stop_ids.map((id,index)=>{
+  const atHome=index===(leg.direction==='inbound'?0:leg.stop_ids.length-1)
+  const choices=(atHome?stops:routeOptions).filter(point=>point.id===id||!leg.stop_ids.includes(point.id))
+  return <div className="inline-form" key={index}>
+   <Field label={index===0?'Residential stop':`Residential stop ${index+1}`}>
+    <select value={id||''} required onChange={e=>setPickups(leg.stop_ids.map((stop,i)=>i===index?+e.target.value:stop))}>
+     <option value="">Choose a residential stop</option>
+     {choices.map(point=><option key={point.id} value={point.id}>{point.name}{point.community_added?' (commuter added)':''}</option>)}
+    </select>
+   </Field>
+   {!atHome&&<Button type="button" kind="quiet" onClick={()=>setPickups(leg.stop_ids.filter((_,i)=>i!==index))}>Remove stop</Button>}
+  </div>
+ })}
+ {leg.stop_ids.length<4&&<div><Button type="button" kind="secondary" onClick={()=>setPickups(leg.direction==='inbound'?[...leg.stop_ids,0]:[0,...leg.stop_ids])}>Add another stop</Button></div>}
+
  <Field label="Campus point"><select value={leg.campus_id} onChange={e=>set('campus_id',+e.target.value)}>{hubs.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
  <Field label="Ride date"><input type="date" min={net.today} value={date} onChange={e=>setDate(e.target.value)} disabled={!!current} required/></Field>
  <div className="form-grid"><Field label="Window start"><input type="time" value={inputClock(leg.start_min)} onChange={e=>e.target.value&&set('start_min',minutes(e.target.value))} required/></Field><Field label="Window end"><input type="time" value={inputClock(leg.end_min)} onChange={e=>e.target.value&&set('end_min',minutes(e.target.value,true))} required/></Field></div>
@@ -162,7 +194,7 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
  {step===1&&<><Field label="Reviewed vehicle"><select value={leg.vehicle_id} onChange={e=>setLeg({...leg,vehicle_id:+e.target.value,seats:1,helmets:false})}>{vehicles.map(v=><option key={v.id} value={v.id}>{v.model} · {mode(v.kind)}</option>)}</select></Field>
  <Field label="Passenger seats"><input type="number" min={1} max={vehicle?.passenger_capacity||1} value={leg.seats} onChange={e=>set('seats',+e.target.value)} required/></Field>{vehicle?.kind==='bike'&&<Check required checked={leg.helmets} onChange={e=>set('helmets',e.target.checked)}>Both people will have a helmet</Check>}
  <Field label="Detour tolerance (km)" help="Saved with the offer. Current discovery matches riders at the same stop."><input type="number" min={0} max={30} step="any" value={leg.detour_km} onChange={e=>set('detour_km',+e.target.value)} required/></Field></>}
- {step===2&&<div className="review"><Badge>{days?'Recurring ride':'One-time ride'}</Badge><h3>{stops.find(s=>s.id===leg.stop_id)?.name} ↔ {hubs.find(s=>s.id===leg.campus_id)?.name}</h3><p>{direction(leg.direction)} · {dateLabel(date)} · {clock(leg.start_min)}–{clock(leg.end_min)}</p><p>{vehicle?.model} · {leg.seats} passenger {leg.seats===1?'seat':'seats'}</p>{pricing&&<p><strong>{money(pricing.contribution)}</strong> estimate per passenger · approx. {pricing.distance.toFixed(1)} km</p>}<p className="muted">The driver covers empty seats. Route distances are illustrative estimates.</p></div>}
+ {step===2&&<div className="review"><Badge>{days?'Recurring ride':'One-time ride'}</Badge><h3>{itinerary.join(' → ')}</h3><p>{direction(leg.direction)} · {dateLabel(date)} · {clock(leg.start_min)}–{clock(leg.end_min)}</p><p>{vehicle?.model} · {leg.seats} passenger {leg.seats===1?'seat':'seats'}</p>{pricing&&<p><strong>{money(pricing.contribution)}</strong> estimate per passenger · approx. {pricing.distance.toFixed(1)} km</p>}<p className="muted">The driver covers empty seats. Route distances are illustrative estimates.</p></div>}
  <Feedback {...action}/><div className="actions">{step>0&&<Button kind="secondary" type="button" onClick={()=>setStep(step-1)}><ArrowLeft size={16}/> Back</Button>}<Button type="submit" disabled={action.pending||leg.end_min-leg.start_min<15}>{step<2?'Continue':current?'Save ride changes':'Publish ride'} <ArrowRight size={16}/></Button></div></form></div><div className="desktop-map">{map(net,leg.stop_id,leg.campus_id)}</div></div>
 }
 

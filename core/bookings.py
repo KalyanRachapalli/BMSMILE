@@ -8,7 +8,7 @@ from core.campus import iso_day, text_field
 from core.db import database
 from core.routing import OfflineRouting
 from core.security import eligible, require_eligible
-from core.trips import HELD, LIVE, TRIP_SELECT, campus_now, clashes, interval, is_future, notify, today, trip_record
+from core.trips import HELD, LIVE, TRIP_SELECT, campus_now, clashes, interval, is_future, notify, pickup_ids, today, trip_record
 
 
 def blocked(conn, a, b):
@@ -24,7 +24,7 @@ def participants(conn, trip_id):
 
 def fare(trip, network):
     # Fix contributions at the offered occupancy. The driver absorbs empty seats.
-    route = OfflineRouting().estimate(network,zone_id=trip["zone_id"])
+    route = OfflineRouting().estimate(network,zone_id=trip["driver_zone"])
     total = (Decimal(str(route.distance_km)) * config.ESTIMATED_RUNNING_PAISE_PER_KM[trip["kind"]]).quantize(Decimal("1"), rounding=ROUND_DOWN)
     return int(total) // (trip["seats"] + 1), int(total) // 2, route
 
@@ -34,14 +34,18 @@ def _fit(conn, rider, trip, stop_id, start, end, vehicle_kind, helmets, *, selec
         return None
     if trip["status"] != "open" or trip["reconfirm"] or not is_future(trip["day"],trip["end_min"]):
         return None
-    if not (trip["stop_active"] and trip["campus_active"] and trip["vehicle_active"]
+    if not (trip["campus_active"] and trip["vehicle_active"]
             and trip["seats"] <= trip["passenger_capacity"]
             and min(trip["licence_review_until"] or "",trip["vehicle_review_until"] or "") >= trip["day"]):
         return None
-    if stop_id != trip["stop_id"] or (vehicle_kind and vehicle_kind != trip["kind"]) or (trip["kind"] == "bike" and not helmets):
+    stop = conn.execute("""
+        SELECT s.zone_id,s.name,rs.sequence FROM ride_stops rs JOIN campus_stops s ON s.id=rs.stop_id
+        WHERE rs.ride_id=? AND rs.stop_id=? AND s.active=1
+    """, (trip["id"], stop_id)).fetchone()
+    if not stop or (vehicle_kind and vehicle_kind != trip["kind"]) or (trip["kind"] == "bike" and not helmets):
         return None
     profile = conn.execute("SELECT zone_id FROM profiles WHERE user_id=?", (rider,)).fetchone()
-    if profile["zone_id"] != trip["zone_id"]:
+    if profile["zone_id"] != stop["zone_id"]:
         return None
     prefs = conn.execute("SELECT role,weekdays,vehicle_kind,no_smoking FROM commuter_preferences WHERE user_id=?", (rider,)).fetchone()
     if prefs:
@@ -65,9 +69,9 @@ def _fit(conn, rider, trip, stop_id, start, end, vehicle_kind, helmets, *, selec
     if overlap < config.MIN_ARRIVAL_OVERLAP:
         return None
     shorter = min(trip["end_min"]-trip["start_min"],end-start)
-    # Shared stop means zero additional pickups and full pickup-convenience credit.
-    score = round(70 + 30 * overlap / shorter, 1)
-    return score, overlap
+    # First-stop matches retain their score. Later stops lose two points per position.
+    score = round(70 + 30 * overlap / shorter - 2 * (stop["sequence"] - 1), 1)
+    return score, overlap, stop
 
 
 def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, network,
@@ -81,11 +85,12 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
         conn.execute("BEGIN")
         require_eligible(conn,rider)
         rows = conn.execute(TRIP_SELECT + """
-            WHERE t.day=? AND t.direction=? AND t.stop_id=? AND t.status='open'
+            JOIN ride_stops candidate ON candidate.ride_id=t.id AND candidate.stop_id=?
+            WHERE t.day=? AND t.direction=? AND t.status='open'
               AND (? IS NULL OR t.campus_id=?) AND (? IS NULL OR t.id=?)
               AND t.start_min<=? AND t.end_min>=? AND NOT EXISTS
               (SELECT 1 FROM bookings b WHERE b.trip_id=t.id AND b.rider_id=?)
-            ORDER BY t.start_min,t.id""", (day,direction,stop_id,campus_id,campus_id,trip_id,trip_id,end-config.MIN_ARRIVAL_OVERLAP,
+            ORDER BY t.start_min,t.id""", (stop_id,day,direction,campus_id,campus_id,trip_id,trip_id,end-config.MIN_ARRIVAL_OVERLAP,
                                            start+config.MIN_ARRIVAL_OVERLAP,rider))
         matches = []
         for trip in rows:
@@ -96,12 +101,12 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
                 if available < minimum_seats or (maximum_paise is not None and cost > maximum_paise):
                     continue
                 matches.append({
-                    "id":trip["id"],"alias":trip["alias"],"kind":trip["kind"],"zone":trip["zone_id"],
+                    "id":trip["id"],"alias":trip["alias"],"kind":trip["kind"],"zone":fit[2]["zone_id"],
                     "start":trip["start_min"],"end":trip["end_min"],"campus":trip["campus_name"],
                     "available":available,"score":fit[0],"overlap":fit[1],
                     "fare":cost,"high":high,"distance":route.distance_km,"deadline":trip["deadline"],
-                    "pickup":trip["stop_name"],"day":trip["day"],"direction":trip["direction"],
-                    "stop_id":trip["stop_id"],"campus_id":trip["campus_id"],
+                    "pickup":fit[2]["name"],"day":trip["day"],"direction":trip["direction"],
+                    "stop_id":stop_id,"campus_id":trip["campus_id"],
                 })
     order = {
         "match": lambda m: (-m["score"],-m["overlap"],m["start"],m["id"]),
@@ -120,9 +125,9 @@ def request_seat(rider, trip_id, stop_id, start, end, vehicle_kind, helmets, db_
         trip = trip_record(conn,trip_id)
         if not trip or not _fit(conn,rider,trip,stop_id,start,end,vehicle_kind,helmets):
             raise ValueError("This journey no longer fits your time, availability or eligibility.")
-        row = conn.execute("""INSERT INTO bookings(trip_id,rider_id,start_min,end_min,state,rider_helmet,vehicle_preference)
-                              VALUES (?,?,?,?,'requested',?,?) ON CONFLICT(trip_id,rider_id) DO NOTHING""",
-                           (trip_id,rider,start,end,int(bool(helmets)),vehicle_kind))
+        row = conn.execute("""INSERT INTO bookings(trip_id,rider_id,start_min,end_min,state,rider_helmet,vehicle_preference,pickup_stop_id)
+                              VALUES (?,?,?,?,'requested',?,?,?) ON CONFLICT(trip_id,rider_id) DO NOTHING""",
+                           (trip_id,rider,start,end,int(bool(helmets)),vehicle_kind,stop_id))
         if row.rowcount != 1:
             return False
         notify(conn,trip["driver_id"],f"request:{row.lastrowid}","A commuter requested a seat. Review My Trips.")
@@ -138,7 +143,7 @@ def _booking(conn, booking_id):
 
 
 def _booking_fit(conn, row, trip, *, selected=(), own_booking=None):
-    return _fit(conn,row["rider_id"],trip,trip["stop_id"],row["start_min"],row["end_min"],
+    return _fit(conn,row["rider_id"],trip,row["pickup_stop_id"] or trip["stop_id"],row["start_min"],row["end_min"],
                 row["vehicle_preference"],bool(row["rider_helmet"]),selected=selected,own_booking=own_booking)
 
 
@@ -253,16 +258,18 @@ def shared_contact(user_id, booking_id, db_path=config.DB_PATH):
 
 def my_journeys(user_id, *, page=0, db_path=config.DB_PATH):
     with database(db_path) as conn:
-        rides = conn.execute(TRIP_SELECT + """ WHERE t.driver_id=?
+        rides = [dict(row) for row in conn.execute(TRIP_SELECT + """ WHERE t.driver_id=?
                 ORDER BY t.day>=? DESC, CASE WHEN t.day>=? THEN t.day END, t.day DESC,t.start_min
-                LIMIT 15 OFFSET ?""",(user_id,today().isoformat(),today().isoformat(),15*max(page,0))).fetchall()
+                LIMIT 15 OFFSET ?""",(user_id,today().isoformat(),today().isoformat(),15*max(page,0)))]
+        for ride in rides:
+            ride["stop_ids"] = pickup_ids(conn, ride["id"])
         rows = conn.execute("""
             SELECT b.*, t.driver_id,t.day,t.direction,t.start_min AS trip_start,t.end_min AS trip_end,
                    t.reconfirm,t.status AS trip_status,v.kind,v.model,v.colour,
                    CASE WHEN b.state IN ('confirmed','boarded','completed') THEN s.name END AS stop_name,
                    c.name AS campus_name,CASE WHEN b.rider_id=? THEN driver.alias ELSE rider.alias END AS peer_alias
             FROM bookings b JOIN trips t ON t.id=b.trip_id JOIN vehicles v ON v.id=t.vehicle_id
-            JOIN campus_stops s ON s.id=t.stop_id JOIN campus_stops c ON c.id=t.campus_id
+            JOIN campus_stops s ON s.id=coalesce(b.pickup_stop_id,t.stop_id) JOIN campus_stops c ON c.id=t.campus_id
             JOIN profiles driver ON driver.user_id=t.driver_id JOIN profiles rider ON rider.user_id=b.rider_id
             WHERE ? IN (t.driver_id,b.rider_id) ORDER BY t.day>=? DESC,t.day DESC,b.id DESC LIMIT 30 OFFSET ?
         """,(user_id,user_id,today().isoformat(),30*max(page,0))).fetchall()

@@ -1,6 +1,7 @@
 """Integration coverage for the dated campus mobility product."""
 
 import sqlite3
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -41,6 +42,41 @@ def setup_platform(monkeypatch, db_path, make_user, profile_factory):
     vid = campus.add_vehicle(people[0],"car","Fixture Car","Grey","TEST1234",3,"petrol",15,db_path)
     campus.review_vehicle(admin,vid,DAY+timedelta(days=120),DAY+timedelta(days=120),db_path)
     return admin,people,trips.Leg(vid,stop,hub,"inbound",510,560,None,2)
+
+
+def test_multi_stop_search_booking_capacity_and_direction(setup_platform, db_path, network, profile_factory):
+    from core.profiles import save_profile
+    admin, (driver, first, second, outsider), leg = setup_platform
+    jakkur = campus.save_stop(admin, "Jakkur fixture", "jakkur", db_path=db_path)
+    yelahanka = campus.save_stop(admin, "Yelahanka fixture", "yelahanka_new_town", db_path=db_path)
+    spare = campus.save_stop(admin, "Other Jakkur fixture", "jakkur", db_path=db_path)
+    for user, zone in [(driver, "jakkur"), (first, "jakkur"), (second, "yelahanka_new_town"), (outsider, "jakkur")]:
+        save_profile(user, profile_factory(zone_id=zone), db_path)
+    route = replace(leg, stop_id=jakkur, stop_ids=(jakkur, yelahanka))
+    ride = trips.offer(driver, route, DAY, db_path=db_path)
+    find = lambda rider, stop, way="inbound", day=DAY: bookings.discover(
+        rider, day, way, stop, 510, 560, None, False, network, db_path=db_path
+    )
+    assert [x["score"] for x in find(first, jakkur)] == [100]
+    assert [(x["pickup"], x["score"]) for x in find(second, yelahanka)] == [("Yelahanka fixture", 98)]
+    assert not find(outsider, spare)
+    assert not find(second, yelahanka, "outbound")
+    for rider, stop in [(first, jakkur), (second, yelahanka)]:
+        assert bookings.request_seat(rider, ride, stop, 510, 560, None, False, db_path)
+        with database(db_path) as conn:
+            booking = conn.execute("SELECT id,pickup_stop_id FROM bookings WHERE rider_id=?", (rider,)).fetchone()
+        assert booking["pickup_stop_id"] == stop
+        bookings.act(driver, booking["id"], "accept", network=network, db_path=db_path)
+    assert not find(outsider, jakkur)
+    with pytest.raises(ValueError, match="no longer fits"):
+        bookings.request_seat(outsider, ride, jakkur, 510, 560, None, False, db_path)
+    next_day = DAY + timedelta(days=1)
+    with pytest.raises(ValueError, match="end there"):
+        trips.offer(driver, replace(route, direction="outbound"), next_day, db_path=db_path)
+    outbound = replace(route, stop_id=yelahanka, stop_ids=(yelahanka,jakkur), direction="outbound")
+    reverse = trips.offer(driver, outbound, next_day, db_path=db_path)
+    with database(db_path) as conn:
+        assert trips.pickup_ids(conn, reverse) == (yelahanka,jakkur)
 
 
 def test_original_is_not_the_default_and_unsupported_migration_is_rejected(tmp_path):

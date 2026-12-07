@@ -101,6 +101,7 @@ class Leg(Payload):
     seats: int = Field(ge=1,le=8)
     helmets: bool = False
     detour_km: float = Field(default=0,ge=0,le=30)
+    stop_ids: tuple[int, ...] = Field(default=(), max_length=4)
 
 
 class Offer(Leg):

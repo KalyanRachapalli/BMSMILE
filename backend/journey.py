@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 import config
 from core import bookings, campus, consent, impact, matcher, notifications, profiles, recommender, safety, trips
+from core.db import database
 from . import schemas as s
 from .context import commuter, ctx, eligible
 
@@ -52,11 +53,13 @@ def offer(data:s.Offer,request:Request,actor=Depends(eligible)):
 def quote(data:s.Leg,request:Request,actor=Depends(eligible)):
     app=ctx(request)
     vehicle=next((row for row in campus.vehicles(actor.id,db_path=app.path) if row["id"]==data.vehicle_id),None)
-    stop=next((row for row in campus.stops(app.path) if row["id"]==data.stop_id and row["zone_id"]),None)
-    if not vehicle or not stop or data.seats>vehicle["passenger_capacity"]:
+    profile = profiles.get_profile(actor.id, app.path)
+    if not vehicle or not profile or data.seats>vehicle["passenger_capacity"]:
         raise HTTPException(400,"Choose an owned vehicle, an approved stop and valid passenger capacity.")
+    with database(app.path) as conn:
+        trips.validate_pickups(conn, actor.id, trips.Leg(**data.model_dump()))
     contribution, two_occupants, route=bookings.fare(
-        {"kind":vehicle["kind"],"zone_id":stop["zone_id"],"seats":data.seats},app.network
+        {"kind":vehicle["kind"],"driver_zone":profile.zone_id,"seats":data.seats},app.network
     )
     return {"contribution":contribution,"two_occupants":two_occupants,"distance":route.distance_km}
 

@@ -1,6 +1,6 @@
 """Campus-local schedules and dated trip lifecycle."""
 
-from dataclasses import astuple, dataclass
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -16,7 +16,7 @@ TRIP_FIELDS = ("vehicle_id","stop_id","campus_id","direction","start_min","end_m
 TRIP_SELECT = """
     SELECT t.*,s.name AS stop_name,s.zone_id,c.name AS campus_name,p.alias,v.kind,v.model,
            v.passenger_capacity,v.active AS vehicle_active,v.vehicle_review_until,v.licence_review_until,
-           s.active AS stop_active,c.active AS campus_active
+           s.active AS stop_active,c.active AS campus_active,p.zone_id AS driver_zone
     FROM trips t JOIN campus_stops s ON s.id=t.stop_id JOIN campus_stops c ON c.id=t.campus_id
     JOIN vehicles v ON v.id=t.vehicle_id JOIN profiles p ON p.user_id=t.driver_id
 """
@@ -34,6 +34,56 @@ class Leg:
     seats: int
     helmets: bool = False
     detour_km: float = 0
+    stop_ids: tuple[int, ...] = ()
+
+    @property
+    def route(self):
+        return self.stop_ids or (self.stop_id,)
+
+
+def _leg_values(leg):
+    return tuple(getattr(leg, field) for field in TRIP_FIELDS)
+
+
+def validate_pickups(conn, driver_id, leg):
+    """Use travel order for both directions, with the driver's zone at their home end."""
+    ids = leg.route
+    if not 1 <= len(ids) <= 4 or len(set(ids)) != len(ids) or ids[0] != leg.stop_id:
+        raise ValueError("Choose one to four different pickup stops in travel order.")
+    profile = conn.execute("SELECT zone_id FROM profiles WHERE user_id=?", (driver_id,)).fetchone()
+    marks = ",".join("?" for _ in ids)
+    zones = {row["id"]:row["zone_id"] for row in conn.execute(
+        f"SELECT id,zone_id FROM campus_stops WHERE active=1 AND zone_id IS NOT NULL AND id IN ({marks})", ids,
+    )}
+    if not profile or len(zones) != len(ids):
+        raise ValueError("Choose active residential stops.")
+    ordered = [zones[identifier] for identifier in ids]
+    home = ordered[0 if leg.direction == "inbound" else -1]
+    if home != profile["zone_id"]:
+        raise ValueError("Start in your residential zone to go to campus, or end there when leaving campus.")
+    if len(set(ordered)) > 1:
+        paths = {}
+        for row in conn.execute("SELECT corridor_id,zone_id,stop_order FROM corridor_stops"):
+            paths.setdefault(row["corridor_id"], {})[row["zone_id"]] = row["stop_order"]
+        for path in paths.values():
+            if all(zone in path for zone in ordered):
+                positions = [path[zone] for zone in ordered]
+                if positions == sorted(positions, reverse=leg.direction == "outbound"):
+                    break
+        else:
+            raise ValueError("Order pickup stops along one campus corridor in the direction of travel.")
+
+
+def pickup_ids(conn, ride_id):
+    return tuple(row[0] for row in conn.execute(
+        "SELECT stop_id FROM ride_stops WHERE ride_id=? ORDER BY sequence", (ride_id,)
+    ))
+
+
+def _save_ride_stops(conn, ride_id, stop_ids):
+    conn.execute("DELETE FROM ride_stops WHERE ride_id=?", (ride_id,))
+    conn.executemany("INSERT INTO ride_stops(ride_id,stop_id,sequence) VALUES (?,?,?)",
+                     ((ride_id, stop, sequence) for sequence, stop in enumerate(stop_ids, 1)))
 
 
 def campus_now():
@@ -86,9 +136,7 @@ def _leg_check(conn, driver_id, leg, day):
         raise ValueError("Offered seats must fit the vehicle’s passenger capacity.")
     if vehicle["kind"] == "bike" and leg.helmets is not True:
         raise ValueError("Confirm helmets for both people before offering a two-wheeler journey.")
-    if not conn.execute("""SELECT 1 FROM campus_stops s JOIN profiles p ON p.zone_id=s.zone_id
-                           WHERE s.id=? AND s.active=1 AND p.user_id=?""", (leg.stop_id,driver_id)).fetchone():
-        raise ValueError("Choose an available pickup stop in your profile zone.")
+    validate_pickups(conn, driver_id, leg)
     if not conn.execute("SELECT 1 FROM campus_stops WHERE id=? AND active=1 AND zone_id IS NULL",
                         (leg.campus_id,)).fetchone():
         raise ValueError("Choose an approved campus point.")
@@ -121,9 +169,11 @@ def _insert_trip(conn, driver_id, leg, day, template_id=None):
     calendar = conn.execute("SELECT kind FROM campus_calendar WHERE day=?", (day,)).fetchone()
     names = ",".join(TRIP_FIELDS)
     placeholders = ",".join("?" for _ in TRIP_FIELDS)
-    return conn.execute(f"""INSERT INTO trips (driver_id,day,template_id,reconfirm,{names})
+    ride_id = conn.execute(f"""INSERT INTO trips (driver_id,day,template_id,reconfirm,{names})
                             VALUES (?,?,?,?,{placeholders})""",
-                        (driver_id,day,template_id,int(calendar is not None),*astuple(leg))).lastrowid
+                        (driver_id,day,template_id,int(calendar is not None),*_leg_values(leg))).lastrowid
+    _save_ride_stops(conn, ride_id, leg.route)
+    return ride_id
 
 
 def offer(user_id, leg, day, *, weekdays=0, db_path=config.DB_PATH):
@@ -146,7 +196,9 @@ def offer(user_id, leg, day, *, weekdays=0, db_path=config.DB_PATH):
         placeholders = ",".join("?" for _ in TRIP_FIELDS)
         identifier = conn.execute(f"""INSERT INTO commute_templates(driver_id,weekdays,starts_on,{columns})
                                      VALUES (?,?,?,{placeholders})""",
-                                  (user_id,weekdays,day,*astuple(leg))).lastrowid
+                                  (user_id,weekdays,day,*_leg_values(leg))).lastrowid
+        conn.executemany("INSERT INTO template_stops VALUES (?,?,?)",
+                         ((identifier, stop, sequence) for sequence, stop in enumerate(leg.route, 1)))
         _materialize(conn, today(), driver_id=user_id)
         return identifier
 
@@ -160,6 +212,9 @@ def _materialize(conn, first_day, driver_id=None):
             continue
         values = {key:template[key] for key in TRIP_FIELDS}
         values["helmets"] = bool(values["helmets"])
+        values["stop_ids"] = tuple(row[0] for row in conn.execute(
+            "SELECT stop_id FROM template_stops WHERE template_id=? ORDER BY sequence", (template["id"],)
+        ))
         leg = Leg(**values)
         for offset in range(config.TRIP_LOOKAHEAD_DAYS):
             actual = first_day + timedelta(days=offset)
@@ -202,7 +257,8 @@ def edit_dated(user_id, trip_id, leg, db_path=config.DB_PATH):
         if clashes(conn,user_id,trip["day"],leg.start_min,leg.end_min,omit_trip=trip_id):
             raise ValueError("The updated trip would overlap another journey.")
         assignments = ",".join(f"{name}=?" for name in TRIP_FIELDS)
-        conn.execute(f"UPDATE trips SET {assignments} WHERE id=?", (*astuple(leg),trip_id))
+        conn.execute(f"UPDATE trips SET {assignments} WHERE id=?", (*_leg_values(leg),trip_id))
+        _save_ride_stops(conn, trip_id, leg.route)
 
 
 def _cancel_trip(conn, trip, reason):
