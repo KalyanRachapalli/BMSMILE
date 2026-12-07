@@ -389,18 +389,23 @@ def test_group_requires_common_time_and_no_blocks(setup_platform,db_path,network
 
 def test_boarding_completion_reporting_and_cost_snapshot(setup_platform,db_path,network,monkeypatch):
     admin,people,leg = setup_platform
-    driver,rider,outsider,_ = people
+    driver,rider,outsider,second_rider = people
     trip = trips.offer(driver,leg,DAY,db_path=db_path)
     bookings.request_seat(rider,trip,leg.stop_id,510,550,None,False,db_path)
-    row = bookings.my_journeys(driver,db_path=db_path)[1][0]
-    bid = row["id"]
+    bookings.request_seat(second_rider,trip,leg.stop_id,510,550,None,False,db_path)
+    with database(db_path) as conn:
+        booking_ids = {row["rider_id"]:row["id"] for row in conn.execute("SELECT id,rider_id FROM bookings")}
+    bid = booking_ids[rider]
+    second_id = booking_ids[second_rider]
     assert bookings.shared_contact(driver,bid,db_path) is None
     with pytest.raises(PermissionError):
         bookings.act(outsider,bid,"accept",network=network,db_path=db_path)
     bookings.act(driver,bid,"accept",network=network,db_path=db_path)
+    bookings.act(driver,second_id,"accept",network=network,db_path=db_path)
     amount = bookings.my_journeys(rider,db_path=db_path)[1][0]["fare_paise"]
     assert amount > 0
     bookings.act(rider,bid,"confirm",agree=True,db_path=db_path)
+    bookings.act(second_rider,second_id,"confirm",agree=True,db_path=db_path)
     bookings.consent(rider,bid,True,db_path)
     assert bookings.shared_contact(driver,bid,db_path) is None
     bookings.consent(driver,bid,True,db_path)
@@ -412,6 +417,14 @@ def test_boarding_completion_reporting_and_cost_snapshot(setup_platform,db_path,
     assert not safety.confirm_boarding(driver,bid,"incorrect",db_path)
     assert safety.confirm_boarding(driver,bid,code,db_path)
     assert not safety.confirm_boarding(driver,bid,code,db_path)
+    assert not trips.cancel_trip(driver,trip,db_path=db_path)
+    with pytest.raises(ValueError, match="unavailable"):
+        bookings.act(driver,bid,"cancel",db_path=db_path)
+    assert bookings.act(driver,second_id,"cancel",reason="Schedule changed",db_path=db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (second_id,)).fetchone()[0] == "cancelled"
+        assert conn.execute("SELECT message FROM notifications WHERE user_id=? AND event_key=?",
+                            (second_rider,f"driver-seat-cancel:{second_id}")).fetchone()[0].startswith("The driver cancelled")
     assert not safety.arrive(driver,bid,db_path)
     assert safety.arrive(rider,bid,db_path)
     assert not trips.cancel_trip(driver,trip,db_path=db_path)

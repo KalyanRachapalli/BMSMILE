@@ -7,7 +7,7 @@ from core import security
 from core.db import database
 
 LOG = logging.getLogger(__name__)
-EVENTS = {"accept","decline","driver-cancel","driver-edit","cancel","no-show","reminder"}
+EVENTS = {"accept","decline","driver-cancel","driver-seat-cancel","driver-edit","cancel","no-show","reminder"}
 
 
 def enqueue(conn, user_id, notification_id, event):

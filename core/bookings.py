@@ -246,7 +246,10 @@ def act(user_id, booking_id, action, *, network=None, agree=False, reason="", db
         elif action == "cancel" and current in LIVE:
             conn.execute("""UPDATE bookings SET state='cancelled',driver_consent_at=NULL,rider_consent_at=NULL,reason=?
                             WHERE id=?""", (reason,booking_id))
-            notify(conn,driver if user_id == rider else rider,f"cancel:{booking_id}","A seat booking was cancelled.")
+            if user_id == driver:
+                notify(conn,rider,f"driver-seat-cancel:{booking_id}","The driver cancelled your seat booking. Review My Trips for details.")
+            else:
+                notify(conn,driver,f"cancel:{booking_id}","A seat booking was cancelled by the rider.")
         elif action == "no_show" and current == "confirmed":
             if is_future(trip["day"],min(1440,trip["end_min"]+config.TRIP_BUFFER_MINUTES)):
                 raise ValueError("Wait until the journey window and waiting period have passed.")
@@ -341,6 +344,9 @@ def my_journeys(user_id, *, page=0, db_path=config.DB_PATH):
                 LIMIT 15 OFFSET ?""",(user_id,today().isoformat(),today().isoformat(),15*max(page,0)))]
         for ride in rides:
             ride["stop_ids"] = pickup_ids(conn, ride["id"])
+            ride["has_boarded"] = bool(conn.execute(
+                "SELECT 1 FROM bookings WHERE trip_id=? AND state='boarded'", (ride["id"],)
+            ).fetchone())
         rows = conn.execute("""
             SELECT b.*, t.driver_id,t.day,t.direction,t.start_min AS trip_start,t.end_min AS trip_end,
                    t.reconfirm,t.status AS trip_status,v.kind,v.model,v.colour,
