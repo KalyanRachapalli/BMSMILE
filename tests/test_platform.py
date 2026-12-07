@@ -79,6 +79,43 @@ def test_multi_stop_search_booking_capacity_and_direction(setup_platform, db_pat
         assert trips.pickup_ids(conn, reverse) == (yelahanka,jakkur)
 
 
+def test_rerequest_limits_and_response_replay(setup_platform, db_path, network):
+    _, (driver, rider, declined, racer), leg = setup_platform
+    ride = trips.offer(driver, leg, DAY, db_path=db_path)
+
+    def request(user, token=None):
+        return bookings.request_seat(user, ride, leg.stop_id, 510, 560, None, False, db_path, request_token=token)
+
+    def latest(user):
+        with database(db_path) as conn:
+            return conn.execute("SELECT max(id) FROM bookings WHERE rider_id=?", (user,)).fetchone()[0]
+
+    def search(user):
+        return bookings.discover(user, DAY, "inbound", leg.stop_id, 510, 560, None, False, network, db_path=db_path)
+
+    assert request(rider, "retry-same-action") and request(rider, "retry-same-action")
+    assert not request(rider, "other-action")
+    first = latest(rider)
+    bookings.act(rider, first, "cancel", db_path=db_path)
+    assert search(rider)
+    for _ in range(3):
+        assert request(rider)
+        bookings.act(rider, latest(rider), "cancel", db_path=db_path)
+    assert not search(rider)
+    with pytest.raises(ValueError, match="limit"):
+        request(rider)
+
+    assert request(declined)
+    bookings.act(driver, latest(declined), "decline", db_path=db_path)
+    assert search(declined) and request(declined)
+    bookings.act(declined, latest(declined), "cancel", db_path=db_path)
+    assert not search(declined)
+    with pytest.raises(ValueError, match="limit"):
+        request(declined)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(lambda _:request(racer), range(2))) == [False,True]
+
+
 def test_original_is_not_the_default_and_unsupported_migration_is_rejected(tmp_path):
     assert config.DB_PATH.resolve() != config.ORIGINAL_DB_PATH.resolve()
     path = tmp_path/"version.db"

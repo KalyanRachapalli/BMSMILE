@@ -30,7 +30,22 @@ def apply(conn: sqlite3.Connection, directory: Path = DIRECTORY) -> None:
     scripts = sorted(directory.glob("[0-9][0-9][0-9]_*.sql"))
     if [int(path.name[:3]) for path in scripts] != list(range(1, len(scripts) + 1)):
         raise ValueError("Migration files must have consecutive, unique versions.")
+    if conn.in_transaction:
+        raise ValueError("Migrate using a connection without an open transaction.")
+    rebuild = any(script.read_text(encoding="utf-8").startswith("-- rebuild-with-foreign-key-check") for script in scripts)
+    foreign_keys = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+    if rebuild:
+        # Replacing a parent table with enforcement on would cascade-delete its children.
+        # Each migration still checks every foreign key before committing.
+        conn.execute("PRAGMA foreign_keys=OFF")
+    try:
+        _apply(conn, scripts)
+    finally:
+        if rebuild and foreign_keys:
+            conn.execute("PRAGMA foreign_keys=ON")
 
+
+def _apply(conn: sqlite3.Connection, scripts: list[Path]) -> None:
     while True:
         conn.execute("BEGIN IMMEDIATE")
         try:

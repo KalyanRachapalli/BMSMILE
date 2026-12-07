@@ -38,7 +38,7 @@ def details(ride_id:int,data:s.Search,request:Request,actor=Depends(eligible)):
 
 
 @router.post("/rides/{ride_id}/request",status_code=201)
-def request_seat(ride_id:int,data:s.Seat,request:Request,actor=Depends(eligible)):
+def request_seat(ride_id:int,data:s.SeatRequest,request:Request,actor=Depends(eligible)):
     return success(bookings.request_seat(actor.id,ride_id,**data.model_dump(),db_path=ctx(request).path))
 
 

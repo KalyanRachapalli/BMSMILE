@@ -120,6 +120,10 @@ class Seat(Window):
     helmets: bool = False
 
 
+class SeatRequest(Seat):
+    request_token: str | None = Field(default=None, min_length=16, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
+
+
 class Search(Seat):
     day: date
     direction: Direction

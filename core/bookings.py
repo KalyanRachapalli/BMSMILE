@@ -10,6 +10,19 @@ from core.routing import OfflineRouting
 from core.security import eligible, require_eligible
 from core.trips import HELD, LIVE, TRIP_SELECT, campus_now, clashes, interval, is_future, notify, pickup_ids, today, trip_record
 
+ACTIVE_REQUESTS = (*LIVE, "boarded")
+MAX_ATTEMPTS = 4
+
+
+def _retry_allowed(history):
+    if len(history) >= MAX_ATTEMPTS:
+        return False
+    return all(row["state"] != "declined" for row in history[:-1])
+
+
+def _request_history(conn, rider, trip_id):
+    return conn.execute("SELECT state FROM bookings WHERE trip_id=? AND rider_id=? ORDER BY id",
+                        (trip_id, rider)).fetchall()
 
 def blocked(conn, a, b):
     return conn.execute("""SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR
@@ -89,11 +102,14 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
             WHERE t.day=? AND t.direction=? AND t.status='open'
               AND (? IS NULL OR t.campus_id=?) AND (? IS NULL OR t.id=?)
               AND t.start_min<=? AND t.end_min>=? AND NOT EXISTS
-              (SELECT 1 FROM bookings b WHERE b.trip_id=t.id AND b.rider_id=?)
+              (SELECT 1 FROM bookings b WHERE b.trip_id=t.id AND b.rider_id=?
+               AND b.state IN ('requested','accepted','confirmed','boarded'))
             ORDER BY t.start_min,t.id""", (stop_id,day,direction,campus_id,campus_id,trip_id,trip_id,end-config.MIN_ARRIVAL_OVERLAP,
                                            start+config.MIN_ARRIVAL_OVERLAP,rider))
         matches = []
         for trip in rows:
+            if not _retry_allowed(_request_history(conn, rider, trip["id"])):
+                continue
             fit = _fit(conn,rider,trip,stop_id,start,end,vehicle_kind,helmets)
             if fit:
                 cost, high, route = fare(trip,network)
@@ -118,16 +134,30 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
     return matches[max(0,page)*10:(max(0,page)+1)*10]
 
 
-def request_seat(rider, trip_id, stop_id, start, end, vehicle_kind, helmets, db_path=config.DB_PATH):
+def request_seat(rider, trip_id, stop_id, start, end, vehicle_kind, helmets, db_path=config.DB_PATH, *,
+                 request_token=None):
     interval(start,end)
     with database(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
+        if request_token:
+            previous = conn.execute("""
+                SELECT trip_id,pickup_stop_id,start_min,end_min,vehicle_preference,rider_helmet
+                FROM bookings WHERE rider_id=? AND request_token=?
+            """, (rider, request_token)).fetchone()
+            if previous:
+                return tuple(previous) == (trip_id, stop_id, start, end, vehicle_kind, int(bool(helmets)))
+        history = _request_history(conn, rider, trip_id)
+        if any(row["state"] in ACTIVE_REQUESTS for row in history):
+            return False
+        if not _retry_allowed(history):
+            raise ValueError("You have reached the request limit for this ride.")
         trip = trip_record(conn,trip_id)
         if not trip or not _fit(conn,rider,trip,stop_id,start,end,vehicle_kind,helmets):
             raise ValueError("This journey no longer fits your time, availability or eligibility.")
-        row = conn.execute("""INSERT INTO bookings(trip_id,rider_id,start_min,end_min,state,rider_helmet,vehicle_preference,pickup_stop_id)
-                              VALUES (?,?,?,?,'requested',?,?,?) ON CONFLICT(trip_id,rider_id) DO NOTHING""",
-                           (trip_id,rider,start,end,int(bool(helmets)),vehicle_kind,stop_id))
+        row = conn.execute("""INSERT INTO bookings(trip_id,rider_id,start_min,end_min,state,rider_helmet,
+                                                    vehicle_preference,pickup_stop_id,request_token)
+                              VALUES (?,?,?,?,'requested',?,?,?,?)""",
+                           (trip_id,rider,start,end,int(bool(helmets)),vehicle_kind,stop_id,request_token))
         if row.rowcount != 1:
             return False
         notify(conn,trip["driver_id"],f"request:{row.lastrowid}","A commuter requested a seat. Review My Trips.")
