@@ -2,10 +2,10 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from zoneinfo import ZoneInfo
 
 import config
 from core.campus import iso_day, text_field
+from core.clock import campus_now as _campus_now
 from core.db import database
 from core.mail import enqueue
 from core.security import eligible, require_admin, require_eligible
@@ -88,7 +88,7 @@ def _save_ride_stops(conn, ride_id, stop_ids):
 
 
 def campus_now():
-    return datetime.now(ZoneInfo(config.CAMPUS_TIMEZONE))
+    return _campus_now()
 
 
 def today():

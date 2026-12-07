@@ -7,7 +7,7 @@ import secrets
 import smtplib
 import ssl
 from email.message import EmailMessage
-from time import time
+from core.clock import epoch as time
 
 import config
 from core.auth import _password_matches, new_password_hash, normalize_email

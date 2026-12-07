@@ -1,7 +1,7 @@
 """Preview or purge expired codes and old read notifications on a working database."""
 
 import argparse
-from time import time
+from core.clock import epoch as time
 
 from core.db import database, initialize_database
 

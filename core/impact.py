@@ -5,9 +5,9 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import config
+from core.clock import campus_now
 from core.db import database
 
 IMPACT_MODES = {
@@ -63,7 +63,7 @@ def estimate_impact(
 
 
 def current_month() -> str:
-    return datetime.now(ZoneInfo(config.CAMPUS_TIMEZONE)).strftime("%Y-%m")
+    return campus_now().strftime("%Y-%m")
 
 
 def estimate_range(distance, mileage, fuel, mode, group_size=config.DEFAULT_CARPOOL_SIZE, detour=0.20):

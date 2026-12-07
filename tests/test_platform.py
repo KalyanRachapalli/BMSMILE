@@ -10,12 +10,26 @@ import pytest
 
 import config
 from core import auth, bookings, campus, mail, notifications, safety, security, trips
+from core import clock
 from core.admin import load_dashboard, published_dashboard
 from core.db import database, initialize_database
 from core.impact import estimate_range
 from core.migrations import apply
 
 DAY = date(2030, 1, 7)
+
+
+def test_campus_clock_and_cross_midnight_trip_buffer(monkeypatch):
+    local = datetime(2030, 1, 8, 0, 10, tzinfo=ZoneInfo(config.CAMPUS_TIMEZONE))
+    monkeypatch.setattr(trips, "campus_now", lambda: local)
+    monkeypatch.setattr(bookings, "campus_now", lambda: local)
+    monkeypatch.setattr(safety, "campus_now", lambda: local)
+    assert clock.window_at(DAY, 1420 + config.TRIP_BUFFER_MINUTES).date() == DAY + timedelta(days=1)
+    assert trips.campus_now().date() == date(2030, 1, 8)
+    assert safety._boarding_window({"day": str(DAY), "start_min": 1380, "end_min": 1420})
+    later = local + timedelta(minutes=16)
+    monkeypatch.setattr(safety, "campus_now", lambda: later)
+    assert not safety._boarding_window({"day": str(DAY), "start_min": 1380, "end_min": 1420})
 
 
 @pytest.fixture

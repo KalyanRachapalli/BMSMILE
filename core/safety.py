@@ -4,11 +4,13 @@ import argparse
 import hmac
 import re
 import secrets
-from time import time
+from datetime import date
+from core.clock import epoch as time
 
 import config
 from core.bookings import _check_pair, blocked
 from core.campus import commuter, text_field
+from core.clock import window_at
 from core.db import database
 from core.security import digest, require_admin, require_eligible
 from core.trips import campus_now, close_account_journeys, notify
@@ -58,9 +60,9 @@ def block_list(actor, db_path=config.DB_PATH):
 
 def _boarding_window(trip):
     now = campus_now()
-    minute = now.hour*60 + now.minute
-    return (now.date().isoformat() == trip["day"]
-            and trip["start_min"]-config.TRIP_BUFFER_MINUTES <= minute <= trip["end_min"]+config.TRIP_BUFFER_MINUTES)
+    day = date.fromisoformat(trip["day"])
+    return (window_at(day,trip["start_min"]-config.TRIP_BUFFER_MINUTES)
+            <= now <= window_at(day,trip["end_min"]+config.TRIP_BUFFER_MINUTES))
 
 
 def issue_boarding(rider, booking_id, db_path=config.DB_PATH):

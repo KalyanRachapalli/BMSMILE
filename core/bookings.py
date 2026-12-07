@@ -6,6 +6,7 @@ from itertools import combinations, islice
 
 import config
 from core.campus import iso_day, text_field
+from core.clock import window_at
 from core.db import database
 from core.routing import OfflineRouting
 from core.security import eligible, require_eligible
@@ -251,7 +252,8 @@ def act(user_id, booking_id, action, *, network=None, agree=False, reason="", db
             else:
                 notify(conn,driver,f"cancel:{booking_id}","A seat booking was cancelled by the rider.")
         elif action == "no_show" and current == "confirmed":
-            if is_future(trip["day"],min(1440,trip["end_min"]+config.TRIP_BUFFER_MINUTES)):
+            if campus_now() < window_at(datetime.fromisoformat(trip["day"]).date(),
+                                       trip["end_min"]+config.TRIP_BUFFER_MINUTES):
                 raise ValueError("Wait until the journey window and waiting period have passed.")
             conn.execute("""UPDATE bookings SET state='no_show',driver_consent_at=NULL,rider_consent_at=NULL
                             WHERE id=?""",(booking_id,))

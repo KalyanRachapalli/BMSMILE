@@ -4,7 +4,7 @@ import argparse
 import re
 from getpass import getpass
 from pathlib import Path
-from time import time
+from core.clock import epoch as time
 
 import bcrypt
 

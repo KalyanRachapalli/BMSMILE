@@ -6,7 +6,7 @@ import math
 import re
 from contextlib import nullcontext
 from datetime import date
-from time import time
+from core.clock import epoch as time
 
 import config
 from core.auth import normalize_email

@@ -3,7 +3,7 @@ from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from hashlib import sha256
 from hmac import digest
-from time import time
+from core.clock import epoch as time
 
 from fastapi import HTTPException, Request, Response
 from sqlalchemy import create_engine, event, text

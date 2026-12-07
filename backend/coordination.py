@@ -1,5 +1,5 @@
 from datetime import timedelta
-from time import time
+from core.clock import epoch as time
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field

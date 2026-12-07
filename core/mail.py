@@ -1,7 +1,7 @@
 """Durable, bounded delivery of optional ride emails outside request handlers."""
 
 import logging
-from time import time
+from core.clock import epoch as time
 
 from core import security
 from core.db import database
