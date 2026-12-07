@@ -116,6 +116,35 @@ def test_rerequest_limits_and_response_replay(setup_platform, db_path, network):
         assert sorted(pool.map(lambda _:request(racer), range(2))) == [False,True]
 
 
+def test_confirmation_deadline_releases_capacity_and_notifies(setup_platform, db_path, network, monkeypatch):
+    _, (driver, first, second, observer), leg = setup_platform
+    now = trips.campus_now()
+    ride = trips.offer(driver, leg, DAY, db_path=db_path)
+    for rider in (first, second):
+        assert bookings.request_seat(rider, ride, leg.stop_id, 510, 560, None, False, db_path)
+    with database(db_path) as conn:
+        ids = {row["rider_id"]:row["id"] for row in conn.execute("SELECT id,rider_id FROM bookings")}
+    for rider in (first, second):
+        bookings.act(driver, ids[rider], "accept", network=network, db_path=db_path)
+    bookings.act(second, ids[second], "confirm", agree=True, db_path=db_path)
+    with database(db_path) as conn:
+        until = conn.execute("SELECT confirm_by FROM bookings WHERE id=?", (ids[first],)).fetchone()[0]
+    assert until == int(now.timestamp()) + 15*60
+    assert not bookings.discover(observer,DAY,"inbound",leg.stop_id,510,560,None,False,network,db_path=db_path)
+    monkeypatch.setattr(bookings, "campus_now", lambda: now + timedelta(minutes=15))
+    with pytest.raises(ValueError, match="deadline"):
+        bookings.act(first, ids[first], "confirm", agree=True, db_path=db_path)
+    bookings.expire(db_path)
+    bookings.expire(db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?", (ids[first],)).fetchone()[0] == "expired"
+        assert {row[0] for row in conn.execute("SELECT user_id FROM notifications WHERE event_key=?",
+                                               (f"confirm-expired:{ids[first]}",))} == {driver,first}
+    assert bookings.discover(observer,DAY,"inbound",leg.stop_id,510,560,None,False,network,db_path=db_path)[0]["available"] == 1
+    assert bookings.confirmation_deadline({"day":str(DAY+timedelta(days=1)),"start_min":510}) == int((now+timedelta(hours=6,minutes=15)).timestamp())
+    assert bookings.confirmation_deadline({"day":str(DAY),"start_min":660}) == int((now+timedelta(minutes=90)).timestamp())
+
+
 def test_original_is_not_the_default_and_unsupported_migration_is_rejected(tmp_path):
     assert config.DB_PATH.resolve() != config.ORIGINAL_DB_PATH.resolve()
     path = tmp_path/"version.db"

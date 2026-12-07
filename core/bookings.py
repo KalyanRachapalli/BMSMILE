@@ -1,6 +1,7 @@
 """Ride discovery and transactional seat allocation."""
 
 from decimal import Decimal, ROUND_DOWN
+from datetime import datetime, timedelta
 from itertools import combinations, islice
 
 import config
@@ -184,6 +185,14 @@ def _check_pair(conn, viewer, booking_id):
     return row, trip
 
 
+def confirmation_deadline(trip):
+    now = campus_now()
+    start = datetime.fromisoformat(trip["day"]).replace(tzinfo=now.tzinfo) + timedelta(minutes=trip["start_min"])
+    desired = min(now + timedelta(hours=config.CONFIRM_HOURS),
+                  start - timedelta(minutes=config.CONFIRM_LEAD_MINUTES))
+    return int(max(desired, now + timedelta(minutes=15)).timestamp())
+
+
 def act(user_id, booking_id, action, *, network=None, agree=False, reason="", db_path=config.DB_PATH):
     reason = text_field(reason,"Reason",180) if reason.strip() else None
     with database(db_path) as conn:
@@ -196,12 +205,15 @@ def act(user_id, booking_id, action, *, network=None, agree=False, reason="", db
                 if not network or not _booking_fit(conn,row,trip):
                     raise ValueError("This request no longer fits the trip or group. Review capacity and availability.")
                 cost = fare(trip,network)[0]
-                conn.execute("UPDATE bookings SET state='accepted',fare_paise=? WHERE id=?",(cost,booking_id))
+                conn.execute("UPDATE bookings SET state='accepted',fare_paise=?,confirm_by=? WHERE id=?",
+                             (cost,confirmation_deadline(trip),booking_id))
             else:
                 conn.execute("UPDATE bookings SET state='declined' WHERE id=?",(booking_id,))
             outcome = "declined" if action == "decline" else "accepted"
             notify(conn,rider,f"{action}:{booking_id}",f"Your seat request was {outcome}. Review My Trips.")
         elif action == "confirm" and user_id == rider and current == "accepted" and agree:
+            if row["confirm_by"] is not None and int(campus_now().timestamp()) >= row["confirm_by"]:
+                raise ValueError("The confirmation deadline has passed. Search for the ride again.")
             if not _booking_fit(conn,row,trip,own_booking=booking_id):
                 raise ValueError("This booking is no longer eligible to confirm.")
             conn.execute("UPDATE bookings SET state='confirmed' WHERE id=?",(booking_id,))
@@ -225,8 +237,18 @@ def expire(db_path=config.DB_PATH):
     now = campus_now()
     day, minute = now.date().isoformat(), now.hour*60+now.minute
     with database(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        overdue = conn.execute("""
+            SELECT b.id,b.rider_id,t.driver_id FROM bookings b JOIN trips t ON t.id=b.trip_id
+            WHERE b.state='accepted' AND b.confirm_by<=?
+        """, (int(now.timestamp()),)).fetchall()
+        for row in overdue:
+            conn.execute("UPDATE bookings SET state='expired',driver_consent_at=NULL,rider_consent_at=NULL WHERE id=?",
+                         (row["id"],))
+            for recipient in (row["rider_id"], row["driver_id"]):
+                notify(conn,recipient,f"confirm-expired:{row['id']}","A seat hold expired and the seat was released.")
         conn.execute("""UPDATE bookings SET state='expired',driver_consent_at=NULL,rider_consent_at=NULL
-                        WHERE state IN ('requested','accepted') AND EXISTS
+                        WHERE state='requested' AND EXISTS
                         (SELECT 1 FROM trips t WHERE t.id=bookings.trip_id AND (t.day<? OR (t.day=? AND t.end_min<=?)))""",
                      (day,day,minute))
 
