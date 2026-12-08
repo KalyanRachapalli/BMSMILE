@@ -258,7 +258,7 @@ def browser_run(url,accounts,output,channel):
         passenger.goto(url+"/trips")
         passenger.get_by_role("button",name="View trip").click()
         passenger.get_by_role("button",name="Consent to share email").click()
-        expect(passenger.get_by_role("button",name="Withdraw consent")).to_be_visible()
+        expect(passenger.get_by_role("button",name="Withdraw email consent")).to_be_visible()
         desk.goto(url+"/trips")
         desk.get_by_role("button",name="View trip").click()
         desk.get_by_role("button",name="Consent to share email").click()
