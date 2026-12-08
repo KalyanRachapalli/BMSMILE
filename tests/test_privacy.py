@@ -3,8 +3,8 @@ import pytest
 import config
 from core.admin import load_dashboard
 from core.impact import estimate_impact, save_monthly_impact
-from pages.admin.dashboard import build_arrival_histogram
-from pages.admin.map import build_commute_map
+from archive.streamlit_app.pages.admin.dashboard import build_arrival_histogram
+from archive.streamlit_app.pages.admin.map import build_commute_map
 
 
 def test_small_zone_time_cells_are_absent_from_all_views(make_user, profile_factory, db_path, network):

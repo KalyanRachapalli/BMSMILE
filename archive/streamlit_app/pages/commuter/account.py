@@ -7,7 +7,7 @@ import streamlit as st
 from config import COLLEGE_EMAIL_DOMAIN
 from core.auth import authenticate, delete_commuter, register_commuter
 from core.security import session_epoch
-from pages.public.privacy import PRIVACY_NOTICE
+from archive.streamlit_app.pages.public.privacy import PRIVACY_NOTICE
 
 DATABASE_ERROR = "Could not access the account database. Try again in a moment."
 

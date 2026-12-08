@@ -6,7 +6,7 @@ import streamlit as st
 
 from core import campus, safety, trips
 from core.admin import pilot_corridors, set_pilot
-from pages.commuter.mobility import action
+from archive.streamlit_app.pages.commuter.mobility import action
 
 
 def render(user_id, network):

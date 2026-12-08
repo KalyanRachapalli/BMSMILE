@@ -10,9 +10,9 @@ from core import bookings, notifications, security, trips
 from core.auth import account_role
 from core.db import database, initialize_database
 from core.zones import CommuteNetwork
-from pages.admin import dashboard, operations
-from pages.commuter import account, impact, matches, mobility, profile, requests
-from pages.public import network, privacy
+from archive.streamlit_app.pages.admin import dashboard, operations
+from archive.streamlit_app.pages.commuter import account, impact, matches, mobility, profile, requests
+from archive.streamlit_app.pages.public import network, privacy
 
 
 @st.cache_resource(show_spinner=False)

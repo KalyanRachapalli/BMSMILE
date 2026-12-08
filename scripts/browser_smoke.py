@@ -79,7 +79,7 @@ def main():
         url = f"http://127.0.0.1:{port}"
         env = dict(os.environ,MOBILITY_DB_PATH=str(db),BMSMILES_DEMO="1",BMSMILES_SECRET=token_urlsafe(40))
         with (Path(temp)/"server.log").open("w+",encoding="utf-8") as log:
-            process = subprocess.Popen([sys.executable,"-m","streamlit","run","app.py","--server.port",str(port)],
+            process = subprocess.Popen([sys.executable,"-m","streamlit","run","archive/streamlit_app/app.py","--server.port",str(port)],
                                        cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT)
             try:
                 for _ in range(60):

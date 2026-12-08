@@ -1,4 +1,4 @@
 -r requirements-web.txt
--r legacy_streamlit/requirements.txt
+-r archive/streamlit_app/requirements.txt
 httpx==0.28.1
 

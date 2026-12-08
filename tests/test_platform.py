@@ -588,7 +588,7 @@ def test_streamlit_visitor_and_commuter_navigation(db_path, make_user, test_pass
     # AppTest runs the script in-process as __main__. Its initialization resolves
     # patched module functions and never opens the bundled database.
     make_user(email="synthetic@bmsit.in")
-    from pages.commuter import account as account_page, mobility
+    from archive.streamlit_app.pages.commuter import account as account_page, mobility
     import core.db
     monkeypatch.setattr(core.db,"initialize_database",partial(initialize_database,db_path))
     monkeypatch.setattr(core.db,"database",lambda path=db_path:database(path))
@@ -598,7 +598,7 @@ def test_streamlit_visitor_and_commuter_navigation(db_path, make_user, test_pass
     monkeypatch.setattr(account_page,"session_epoch",partial(security.session_epoch,db_path=db_path))
     monkeypatch.setattr(bookings,"my_journeys",partial(bookings.my_journeys,db_path=db_path))
     monkeypatch.setattr(mobility,"identity_flags",lambda _user:(None,False))
-    at = AppTest.from_file(config.PROJECT_DIR/"app.py",default_timeout=15).run()
+    at = AppTest.from_file(config.PROJECT_DIR/"archive"/"streamlit_app"/"app.py",default_timeout=15).run()
     assert not at.exception
     assert at.title[0].value == "BMSMiles"
     at.text_input[0].set_value("synthetic@bmsit.in")

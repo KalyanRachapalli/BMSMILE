@@ -1,6 +1,6 @@
 # Previous interface
 
-The previous Streamlit entry point remains in ../app.py and its modules remain in ../pages/. The previous requirements are provided here for explicit regression and archival use only.
+This is the archived Streamlit interface. The active product is the FastAPI and React app launched with `backend.main:app`; it does not import this folder.
 
-Run from the project root with a separate backup database, then install this folder's requirements and use python -m streamlit run app.py --server.port 8503. Normal startup and Docker use FastAPI and React.
+For archival reproduction only, install `archive/streamlit_app/requirements.txt` and run `python -m streamlit run archive/streamlit_app/app.py --server.port 8503` from the project root. Use an isolated database copy. Normal startup and Docker use FastAPI and React.
 

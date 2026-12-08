@@ -7,7 +7,7 @@ from streamlit_folium import st_folium
 
 from core.admin import DashboardData, load_dashboard, mobility_signals, published_dashboard
 from core.zones import CommuteNetwork
-from pages.admin.map import build_commute_map
+from archive.streamlit_app.pages.admin.map import build_commute_map
 
 
 def _clock(minutes: int) -> str:
