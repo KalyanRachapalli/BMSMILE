@@ -8,7 +8,6 @@ from core.zones import CommuteNetwork, load_network
 from seed_data import (
     ADMIN_LOCAL_PART,
     DEFAULT_SEED,
-    DEMO_PASSWORD,
     DRIVER_LOCAL_PART,
     RIDER_LOCAL_PART,
     demo_email,
@@ -52,11 +51,11 @@ def test_seed_population_and_demo_flows(seeded):
         assert {"car", "bike", "bus", "walk"} <= mode_values
         assert conn.execute("SELECT COUNT(*) FROM impact_logs").fetchone()[0] == summary.reports
 
-    admin = authenticate(demo_email(ADMIN_LOCAL_PART), DEMO_PASSWORD, path)
-    driver = authenticate(demo_email(DRIVER_LOCAL_PART), DEMO_PASSWORD, path)
-    rider = authenticate(demo_email(RIDER_LOCAL_PART), DEMO_PASSWORD, path)
+    admin = authenticate(demo_email(ADMIN_LOCAL_PART), summary.demo_password, path)
+    driver = authenticate(demo_email(DRIVER_LOCAL_PART), summary.demo_password, path)
+    rider = authenticate(demo_email(RIDER_LOCAL_PART), summary.demo_password, path)
     assert all(user_id is not None for user_id in (admin, driver, rider))
-    assert authenticate(demo_email("commuter001.demo"), DEMO_PASSWORD, path) is None
+    assert authenticate(demo_email("commuter001.demo"), summary.demo_password, path) is None
 
     network = CommuteNetwork.from_config(*load_network())
     dashboard = load_dashboard(admin, network, path, month=REPORT_MONTH)

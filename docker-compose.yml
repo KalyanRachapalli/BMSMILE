@@ -8,6 +8,7 @@ services:
         required: false
     environment:
       MOBILITY_DB_PATH: /var/lib/bmsmiles/bmsmiles-web.db
+      BMSMILES_UPLOADS_DIR: /var/lib/bmsmiles/uploads
     volumes:
       - bmsmiles-data:/var/lib/bmsmiles
 volumes:

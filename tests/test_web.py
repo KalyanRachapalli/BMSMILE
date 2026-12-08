@@ -58,6 +58,33 @@ def test_safety_contacts_are_public_and_only_show_valid_operator_settings(db_pat
         }
 
 
+def test_production_refuses_demo_and_synthetic_database(db_path,monkeypatch):
+    monkeypatch.setenv("BMSMILES_ENV","production")
+    monkeypatch.setenv("BMSMILES_SESSION_SECRET","s"*40)
+    monkeypatch.setenv("BMSMILES_SECRET","c"*40)
+    monkeypatch.setattr(config,"DEMO_MODE",True)
+    with pytest.raises(RuntimeError,match="BMSMILES_DEMO"):
+        with TestClient(create_app(db_path),headers={"Origin":ORIGIN}):
+            pass
+    monkeypatch.setattr(config,"DEMO_MODE",False)
+    with database(db_path) as conn:
+        conn.execute("INSERT INTO app_metadata VALUES ('dataset','synthetic')")
+    with pytest.raises(RuntimeError,match="marked synthetic"):
+        with TestClient(create_app(db_path),headers={"Origin":ORIGIN}):
+            pass
+
+
+def test_production_starts_with_random_secrets_and_institutional_data(db_path,monkeypatch,caplog):
+    caplog.set_level("INFO")
+    monkeypatch.setenv("BMSMILES_ENV","production")
+    monkeypatch.setenv("BMSMILES_SESSION_SECRET","s"*40)
+    monkeypatch.setenv("BMSMILES_SECRET","c"*40)
+    monkeypatch.setattr(config,"DEMO_MODE",False)
+    with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
+        assert client.get("/api/health").json()=={"status":"ok"}
+    assert "BMSMiles mode=production dataset=institutional" in caplog.text
+
+
 def test_identity_format_is_distinct_from_roster_membership(db_path,make_user,test_password):
     email="identity-check@"+config.COLLEGE_EMAIL_DOMAIN
     admin=make_user(admin=True,email="identity-admin@"+config.COLLEGE_EMAIL_DOMAIN)

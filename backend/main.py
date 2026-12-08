@@ -33,9 +33,19 @@ def create_app(path=None, assets=None):
 
     @asynccontextmanager
     async def life(app):
+        if secure and config.DEMO_MODE:
+            raise RuntimeError("Production startup refused: BMSMILES_DEMO must be disabled.")
         if secure and len(session_secret)<32:
             raise RuntimeError("Set a production session secret of at least 32 bytes.")
+        if secure and len(os.environ.get("BMSMILES_SECRET", "").encode())<32:
+            raise RuntimeError("Set BMSMILES_SECRET to at least 32 bytes in production.")
         network = CommuteNetwork.from_config(*initialize_database(path))
+        with database(path) as conn:
+            synthetic = security.is_synthetic(conn)
+        if secure and synthetic:
+            raise RuntimeError("Production startup refused: the selected database is marked synthetic.")
+        LOG.info("BMSMiles mode=%s dataset=%s", "production" if secure else "development",
+                 "synthetic" if synthetic else "institutional")
         app.state.context = Context(path,network,secure=secure,origins=origins,key=session_secret or token_bytes(32))
         async def maintain():
             while True:

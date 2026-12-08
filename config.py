@@ -6,7 +6,8 @@ from pathlib import Path
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "data"
 ORIGINAL_DB_PATH = DATA_DIR / "mobility.db"
-DB_PATH = Path(os.environ.get("MOBILITY_DB_PATH", str(DATA_DIR / "bmsmiles-development.db")))
+DB_PATH = Path(os.environ.get("MOBILITY_DB_PATH", str(DATA_DIR / "bmsmiles-web.db")))
+UPLOADS_DIR = Path(os.environ.get("BMSMILES_UPLOADS_DIR", str(DATA_DIR / "uploads")))
 DEMO_MODE = os.environ.get("BMSMILES_DEMO", "").lower() in {"1", "true"}
 REAL_TRIPS_ENABLED = os.environ.get("BMSMILES_ENABLE_REAL_TRIPS") == "1"
 ZONES_PATH = DATA_DIR / "zones.json"

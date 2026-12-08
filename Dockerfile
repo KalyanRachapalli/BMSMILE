@@ -6,10 +6,10 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM python:3.12-slim
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MOBILITY_DB_PATH=/var/lib/bmsmiles/bmsmiles-web.db
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 MOBILITY_DB_PATH=/var/lib/bmsmiles/bmsmiles-web.db BMSMILES_UPLOADS_DIR=/var/lib/bmsmiles/uploads
 WORKDIR /app
 COPY requirements-web.txt .
-RUN pip install --no-cache-dir -r requirements-web.txt && groupadd --system mobility && useradd --system --gid mobility --uid 10001 mobility && install -d -o mobility -g mobility /var/lib/bmsmiles
+RUN pip install --no-cache-dir -r requirements-web.txt && groupadd --system mobility && useradd --system --gid mobility --uid 10001 mobility && install -d -o mobility -g mobility /var/lib/bmsmiles /var/lib/bmsmiles/uploads
 COPY config.py ./
 COPY backend/ backend/
 COPY core/ core/

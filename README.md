@@ -20,13 +20,16 @@ On Linux or macOS, use .venv/bin/python and npm in the same commands. Open [BMSM
 
 ## Data and configuration
 
-The new application uses data/bmsmiles-web.db by default. This workspace contains a transactionally consistent copy of the prior working database. Use MOBILITY_DB_PATH for another copy or a new database. Keep data/mobility.db as the original. See the [migration guide](docs/DATABASE_MIGRATIONS.md).
+The web application uses `data/bmsmiles-web.db` by default. Set `MOBILITY_DB_PATH` to select another database, and `BMSMILES_UPLOADS_DIR` to configure the persistent uploads directory. No ID document upload is implemented or stored today. Keep the provided `data/mobility.db` original untouched; test migrations only on a copy. See the [migration guide](docs/DATABASE_MIGRATIONS.md).
 
-- Follow the [synthetic demonstration](docs/DEMO.md) for working rider and driver workflows.
-- The prior synthetic snapshot is not a source of reusable demo credentials. Create a fresh walkthrough database using the procedure in docs/DEMO.md; it generates random one-time passwords.
+- To create a synthetic walkthrough database, follow [docs/DEMO.md](docs/DEMO.md). The seed command generates a one-time random password and prints it only to the interactive terminal; there are no built-in demo credentials.
 - For approved account provisioning, point MOBILITY_DB_PATH at the intended database and run `python -m core.auth create-admin admin-address@your-configured-domain`. See the [administrator guide](docs/ADMIN_GUIDE.md).
-- Copy environment settings selectively from [.env.example](.env.example). Supply stable random secrets on real deployments. BMSMILES_ENABLE_REAL_TRIPS defaults to off.
+- Copy [.env.example](.env.example) to `.env` for Docker Compose. Local PowerShell commands read process environment variables, so set any non-default values with `$env:NAME='value'` before running Uvicorn. `BMSMILES_DEMO=1` permits console email codes only against a database marked synthetic. Production refuses that flag, synthetic databases, or missing 32-byte session and code secrets. Real-date rides stay disabled unless `BMSMILES_ENABLE_REAL_TRIPS=1`. No roster bypass exists; roster checks are enforced.
 - Docker instructions and required HTTPS configuration are in the [deployment guide](docs/DEPLOYMENT.md).
+
+## Runtime model
+
+Run one Uvicorn worker per database because the process owns a minute maintenance task and a mail-queue worker. Multiple workers would duplicate those tasks. For multiple instances, move maintenance and mail delivery into a separately coordinated worker before scaling out.
 
 ## Verification
 
