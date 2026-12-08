@@ -65,8 +65,7 @@ def _fit(conn, rider, trip, stop_id, start, end, vehicle_kind, helmets, *, selec
     if not future:
         return None
     if not (trip["campus_active"] and trip["vehicle_active"]
-            and trip["seats"] <= trip["passenger_capacity"]
-            and min(trip["licence_review_until"] or "",trip["vehicle_review_until"] or "") >= trip["day"]):
+            and trip["seats"] <= trip["passenger_capacity"]):
         return None
     stop = (context["stops"].get(trip["id"]) if context is not None else None)
     if context is None:

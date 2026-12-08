@@ -15,7 +15,7 @@ Save the generated synthetic passwords from the interactive terminal. Open the s
 
 1. Register a fictional address to see commute setup immediately after sign-in. Use the seeded synthetic driver and rider in separate browser sessions to try the full trip.
 2. Complete the five setup steps. The seeded driver and rider already have Hebbal profiles. Ride access does not require a demo code, roster match or campus ID.
-3. Add a fictional vehicle as driver. Use the synthetic admin account to record its vehicle and licence reviews. Use review dates covering the offer.
+3. Add a fictional vehicle as driver. Vehicle and licence details are self-reported; an administrator review is not part of the offer flow.
 4. Publish an inbound recurring offer or one-time ride from the synthetic Hebbal meeting point to the synthetic campus point. For boarding during a live demonstration, pick a date/window containing the current campus time.
 5. Search as rider with the same endpoint and a window with at least 15 common minutes. Review the ride and send one seat request.
 6. The driver accepts in My trips → Requests. The rider confirms the contribution estimate. Check optional mutual consent and pickup updates.

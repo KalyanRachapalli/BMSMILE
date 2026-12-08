@@ -156,7 +156,7 @@ function CommuteSetup({network,profile,preferences}:{network:Network;profile:Pro
     <Feedback message={stopNotice}/>
     <Field label="Preferred campus point" help="Used as a default when you find or offer a ride.">
      <select value={draft.campus} onChange={e=>update({campus:e.target.value})}>
-      <option value="">{campusPoints.length?'No preference':'No approved campus points yet'}</option>
+      <option value="">{campusPoints.length?'No preference':'No campus points configured yet'}</option>
       {campusPoints.map(stop=><option key={stop.id} value={stop.id}>{stop.name}</option>)}
      </select>
     </Field>
@@ -191,7 +191,7 @@ function CommuteSetup({network,profile,preferences}:{network:Network;profile:Pro
       <Field label="Mileage (km/L)"><input type="number" min=".1" step="any" required value={draft.mileage} onChange={e=>update({mileage:e.target.value})}/></Field>
      </div>}
      {draft.vehicle==='car'&&<Field label="Carpool seats offered"><input type="number" required min="0" max="8" value={draft.seatsOffered} onChange={e=>update({seatsOffered:e.target.value})}/></Field>}
-     <p className="muted">Add your actual vehicle and have it reviewed in My vehicles before publishing an offer.</p>
+     <p className="muted">Vehicle and licence details are self-reported. Keep them accurate and valid; administrator review is not required to publish an offer.</p>
     </>}
     {rides&&<Field label="Seats needed"><input type="number" required min="0" max="8" value={draft.seatsNeeded} onChange={e=>update({seatsNeeded:e.target.value})}/></Field>}
     <Field label="Preferred pickup wait (minutes)"><input type="number" required min="0" max="60" value={draft.wait} onChange={e=>update({wait:e.target.value})}/></Field>

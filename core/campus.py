@@ -291,21 +291,8 @@ def add_vehicle(user_id, kind, model, colour, registration, seats, fuel, mileage
         return row.lastrowid
 
 
-def vehicles(user_id, *, review=False, db_path=config.DB_PATH):
+def vehicles(user_id, *, db_path=config.DB_PATH):
     with database(db_path) as conn:
-        if review:
-            require_admin(conn, user_id)
-            return conn.execute("""SELECT id,owner_id,kind,model,colour,passenger_capacity,vehicle_review_until,
-                                   licence_review_until,active FROM vehicles ORDER BY id DESC LIMIT 100""").fetchall()
         commuter(conn, user_id)
         return conn.execute("SELECT * FROM vehicles WHERE owner_id=? ORDER BY id DESC", (user_id,)).fetchall()
-
-
-def review_vehicle(admin_id, vehicle_id, vehicle_until=None, licence_until=None, db_path=config.DB_PATH):
-    vehicle_until = iso_day(vehicle_until) if vehicle_until else None
-    licence_until = iso_day(licence_until) if licence_until else None
-    with database(db_path) as conn:
-        require_admin(conn, admin_id)
-        return conn.execute("UPDATE vehicles SET vehicle_review_until=?,licence_review_until=? WHERE id=?",
-                            (vehicle_until,licence_until,vehicle_id)).rowcount == 1
 

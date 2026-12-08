@@ -213,7 +213,7 @@ def vehicles(user_id):
         with st.container(border=True):
             st.subheader(row["model"])
             st.write(f"{KINDS[row['kind']]} · {row['colour']} · {row['passenger_capacity']} passenger seat(s)")
-            st.caption(f"Vehicle review through {row['vehicle_review_until'] or 'pending'} · Licence review through {row['licence_review_until'] or 'pending'}")
+            st.caption("Vehicle and licence details are self-reported. Administrator review is not required to offer a ride.")
     if not rows:
         st.info("Add a vehicle now or continue as a rider.")
     with st.form("new_vehicle",clear_on_submit=True):
@@ -250,9 +250,9 @@ def offer(user_id):
         return
     stops,hubs = profile_stops(user_id)
     available = {row["id"]:f"{row['model']} · {KINDS[row['kind']]}" for row in campus.vehicles(user_id)
-                 if row["active"] and row["vehicle_review_until"] and row["licence_review_until"]}
+                 if row["active"]}
     if not available or not stops or not hubs:
-        st.info("You need a reviewed vehicle, an approved pickup stop in your zone, and an approved campus point.")
+        st.info("You need an active vehicle, a pickup stop in your zone, and an approved campus point.")
         return
     with st.form("offer_trip"):
         day = st.date_input("First or only ride date",trips.today(),min_value=trips.today(),max_value=trips.today()+timedelta(days=365))
@@ -289,7 +289,7 @@ def discover(user_id, network):
             with st.container(border=True):
                 st.subheader(match["alias"])
                 st.write(f"{KINDS[match['kind']]} · {clock(match['start'])}–{clock(match['end'])} · {match['campus']}")
-                st.caption(f"{match['available']} seat(s) available · {match['score']:g}/100 · {match['overlap']} shared minutes · Reviewed vehicle and licence")
+                st.caption(f"{match['available']} seat(s) available · {match['score']:g}/100 · {match['overlap']} shared minutes · Driver details are self-reported")
                 st.write(f"Estimated contribution {money(match['fare'])} · Approx. {match['distance']:.1f} km")
                 with st.expander("Why it matches"):
                     st.write("You chose the same approved stop, direction and date. The journey window and available seats fit.")

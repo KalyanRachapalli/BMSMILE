@@ -104,8 +104,27 @@ def setup_platform(monkeypatch, db_path, make_user, profile_factory):
     stop = campus.save_stop(admin,"Synthetic test stop","hebbal",db_path=db_path)
     hub = campus.save_stop(admin,"Synthetic campus point",None,db_path=db_path)
     vid = campus.add_vehicle(people[0],"car","Fixture Car","Grey","TEST1234",3,"petrol",15,db_path)
-    campus.review_vehicle(admin,vid,DAY+timedelta(days=120),DAY+timedelta(days=120),db_path)
     return admin,people,trips.Leg(vid,stop,hub,"inbound",510,560,2)
+
+
+def test_commuter_can_offer_and_be_found_without_admin_vehicle_reviews(setup_platform, db_path, network):
+    _, (driver, rider, *_), leg = setup_platform
+    ride_id = trips.offer(driver, leg, DAY, db_path=db_path)
+    matches = bookings.discover(
+        rider, DAY, "inbound", leg.stop_id, 510, 560, None, False, network, db_path=db_path
+    )
+    assert [match["id"] for match in matches] == [ride_id]
+
+
+def test_default_campus_hub_is_created_without_admin(db_path, network):
+    from core.db import initialize_database
+    initialize_database(db_path)
+    with database(db_path) as conn:
+        hubs = conn.execute(
+            "SELECT name,lat,lon FROM campus_stops WHERE zone_id IS NULL AND active=1"
+        ).fetchall()
+    assert len(hubs) == 1
+    assert hubs[0]["name"] == network.campus["name"]
 
 
 def test_multi_stop_search_booking_capacity_and_direction(setup_platform, db_path, network, profile_factory):
@@ -476,7 +495,6 @@ def test_two_wheeler_capacity_and_helmet_guards(db_path, setup_platform):
     with pytest.raises(ValueError,match="one passenger"):
         campus.add_vehicle(people[0],"bike","Fixture Bike","Red","BIKE01",2,"petrol",45,db_path)
     vid = campus.add_vehicle(people[0],"bike","Fixture Bike","Red","BIKE02",1,"petrol",45,db_path)
-    campus.review_vehicle(admin,vid,DAY,DAY,db_path)
     with pytest.raises(ValueError,match="helmets"):
         trips.offer(people[0],trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,1),DAY,db_path=db_path)
 
@@ -668,7 +686,6 @@ def test_two_wheeler_booking_requires_stored_passenger_helmet(setup_platform, db
     admin,people,leg = setup_platform
     driver,rider,*_ = people
     vid = campus.add_vehicle(driver,"bike","Fixture Bike","Blue","BIKETEST",1,"petrol",40,db_path)
-    campus.review_vehicle(admin,vid,DAY,DAY,db_path)
     bike_leg = trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,1,True)
     trip = trips.offer(driver,bike_leg,DAY,db_path=db_path)
     with pytest.raises(ValueError,match="no longer fits"):

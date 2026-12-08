@@ -194,12 +194,16 @@ def test_commuters_can_add_residential_stops_without_admin_approval(db_path,make
         assert client.post(path,json={**jakkur,"name":"  EXAMPLE   TEST LANDMARK "}).json() == created.json()
         assert client.post(path,json=yelahanka).status_code == 201
         stops = client.get(API+"/network").json()["stops"]
-        assert [(stop["zone_id"],stop["community_added"]) for stop in stops] == [
+        assert [(stop["zone_id"],stop["community_added"]) for stop in stops if stop["community_added"]] == [
             ("yelahanka_new_town",1),("jakkur",1),
         ]
+        assert any(stop["zone_id"] is None and stop["name"] == "BMSIT&M campus hub" for stop in stops)
         assert all("created_by" not in stop for stop in stops)
         assert client.post(API+"/auth/logout").status_code == 200
-        assert client.get(API+"/network").json()["stops"] == []
+        signed_out_stops = client.get(API+"/network").json()["stops"]
+        assert [(stop["name"],stop["zone_id"]) for stop in signed_out_stops] == [
+            ("BMSIT&M campus hub",None),
+        ]
 
 
 def test_full_dated_api_lifecycle(db_path,make_user,profile_factory,test_password,monkeypatch):
@@ -223,7 +227,6 @@ def test_full_dated_api_lifecycle(db_path,make_user,profile_factory,test_passwor
         assert new_vehicle.status_code==201,new_vehicle.text
         vid=new_vehicle.json()["id"]
         login(client,admin_email,test_password)
-        assert client.put(API+f"/admin/vehicles/{vid}",json={"vehicle_until":day.isoformat(),"licence_until":day.isoformat()}).status_code==200
         aggregate=client.get(API+"/admin/demand").json()
         assert "cells" not in aggregate and "adoption_rate" not in aggregate["impact"]
         login(client,driver_email,test_password)

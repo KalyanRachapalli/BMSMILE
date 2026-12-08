@@ -1,6 +1,5 @@
 """Exercise the built site against a disposable, labelled synthetic database."""
 import argparse
-from datetime import timedelta
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
@@ -186,14 +185,6 @@ def browser_run(url,accounts,output,channel):
         admin_page.get_by_role("button",name="Shuttle planning",exact=True).click()
         expect(admin_page.get_by_text("Approx. commuters",exact=True)).to_be_visible()
         capture(admin_page,output,"06-shuttle-planning")
-        admin_page.get_by_role("button",name="Driver reviews").click()
-        admin_page.get_by_text("Synthetic demo hatchback · Silver · car",exact=True).click()
-        expires=(trips.today()+timedelta(days=90)).isoformat()
-        admin_page.get_by_label("Vehicle review valid through").fill(expires)
-        admin_page.get_by_label("Licence review valid through").fill(expires)
-        admin_page.get_by_role("button",name="Save reviews").click()
-        expect(admin_page.get_by_text("Changes saved.")).to_be_visible()
-
         now=trips.campus_now()
         start,end=510,550
         desk.goto(url+"/offer")

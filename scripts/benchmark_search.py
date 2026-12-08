@@ -45,7 +45,6 @@ def main():
         hub=campus.save_stop(admin,"Benchmark campus",None,db_path=path)
         vehicle=campus.add_vehicle(driver,"car","Synthetic test car","Blue","BENCH123",3,"petrol",15,path)
         trip_day=(campus_today()+timedelta(days=7)).isoformat()
-        campus.review_vehicle(admin,vehicle,trip_day,trip_day,path)
         with database(path) as conn:
             conn.execute("INSERT INTO campus_roster(identity_id,email,category,active) VALUES ('BENCHADM',?,'staff',1)",
                          ("benchmark.admin@"+config.COLLEGE_EMAIL_DOMAIN.strip(),))

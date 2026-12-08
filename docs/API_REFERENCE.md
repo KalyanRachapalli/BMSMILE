@@ -10,7 +10,7 @@ The API lives under /api/v1. Use /api/docs for the generated request schemas. /a
 | Bookings | trips, bookings/{id}/status, contact, consent, boarding-code, board, arrive, rating, block, report, settlement |
 | Original matching | matches, matches/{peer}/request, requests and requests/{id}/contact |
 | Account services | notifications, blocks, impact, impact/estimate, impact/report |
-| Administration | admin/demand, admin/roster, admin/stops, admin/vehicles, admin/calendar, admin/pilots, admin/reports |
+| Administration | admin/demand, admin/roster, admin/stops, admin/calendar, admin/pilots, admin/reports |
 
 The core booking state starts at requested. The driver accepts or declines. The rider confirms an accepted request. Boarding requires the driver to verify the rider’s expiring code. The journey completes after both confirm arrival. Cancellation and no-show rules depend on the current state. Consent is separate. Pairwise consent remains separate from dated ride booking.
 

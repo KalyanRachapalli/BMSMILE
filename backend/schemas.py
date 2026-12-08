@@ -213,11 +213,6 @@ class StopMerge(Payload):
     target_id: int
 
 
-class Review(Payload):
-    vehicle_until: date | None = None
-    licence_until: date | None = None
-
-
 class Calendar(Day):
     label: str = Field(min_length=1,max_length=100)
     kind: Literal["holiday","exam","event","special","placement"]

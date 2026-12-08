@@ -16,7 +16,7 @@ BUSY = ("accepted", "confirmed", "boarded")
 TRIP_FIELDS = ("vehicle_id","stop_id","campus_id","direction","start_min","end_min","seats","helmets")
 TRIP_SELECT = """
     SELECT t.*,s.name AS stop_name,s.zone_id,c.name AS campus_name,p.alias,v.kind,v.model,
-           v.passenger_capacity,v.active AS vehicle_active,v.vehicle_review_until,v.licence_review_until,
+           v.passenger_capacity,v.active AS vehicle_active,
            s.active AS stop_active,c.active AS campus_active,p.zone_id AS driver_zone
     FROM trips t JOIN campus_stops s ON s.id=t.stop_id JOIN campus_stops c ON c.id=t.campus_id
     JOIN vehicles v ON v.id=t.vehicle_id JOIN profiles p ON p.user_id=t.driver_id
@@ -132,8 +132,6 @@ def _leg_check(conn, driver_id, leg, day):
                            (leg.vehicle_id,driver_id)).fetchone()
     if not vehicle:
         raise PermissionError("Choose one of your active vehicles.")
-    if min(vehicle["vehicle_review_until"] or "", vehicle["licence_review_until"] or "") < day:
-        raise PermissionError("Both vehicle and licence reviews must cover the trip date.")
     if type(leg.seats) is not int or not 1 <= leg.seats <= vehicle["passenger_capacity"]:
         raise ValueError("Offered seats must fit the vehicle’s passenger capacity.")
     if vehicle["kind"] == "bike" and leg.helmets is not True:

@@ -169,8 +169,8 @@ def delete(data:s.Password,request:Request,response:Response,actor=Depends(commu
 
 @router.get("/vehicles")
 def vehicles(request: Request,actor=Depends(commuter)):
-    return [{k:row[k] for k in row.keys() if k not in {"owner_id","registration"}}
-            for row in campus.vehicles(actor.id,db_path=ctx(request).path)]
+    fields=("id","model","kind","colour","passenger_capacity","active")
+    return [{key:row[key] for key in fields} for row in campus.vehicles(actor.id,db_path=ctx(request).path)]
 
 
 @router.post("/vehicles",status_code=201)

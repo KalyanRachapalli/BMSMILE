@@ -8,7 +8,7 @@ Run `python -m core.auth create-admin admin-address@your-configured-domain` agai
 
 - Import an approved CSV using the exact header `identity_id,email,category,active`. Supported categories are student, faculty and staff. Use `1` or `0` for active status. The preview checks CSV structure, accepted domain and duplicates. Conflicts with existing identities fail transactionally. Omitted rows remain unchanged.
 - Approve public residential stops in an existing zone and at least one campus point. Add coordinates only when verified. Deactivate retired points to preserve historical references.
-- Record a vehicle and licence review separately and only after the relevant checks have been conducted. Enter the actual review expiry dates. An approval in the admin screen is a manual record.
+- Drivers maintain their own vehicle and licence information. The app does not collect proof documents or provide an administrator vehicle-approval workflow.
 - Add approved calendar entries. New holiday instances are skipped. Existing journeys affected by changes require a driver review and reconfirmation.
 - Use the restricted queue to review reports, document outcomes and record approved temporary restrictions. Reports are allegations until reviewed.
 - Use visible demand for planning. Cells below three are suppressed first. Published counts are rounded. A shuttle recommendation is eligible above 15 visible commuters in the relevant corridor and arrival bin. Pilot flags are planning designations.

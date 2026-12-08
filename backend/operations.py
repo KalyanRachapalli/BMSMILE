@@ -51,16 +51,6 @@ def roster(data:s.CSV,request:Request,actor=Depends(admin)):
     return {"count":campus.import_roster(actor.id,data.content,ctx(request).path)}
 
 
-@router.get("/vehicles")
-def vehicles(request:Request,actor=Depends(admin)):
-    return [dict(row) for row in campus.vehicles(actor.id,review=True,db_path=ctx(request).path)]
-
-
-@router.put("/vehicles/{vehicle_id}")
-def review(vehicle_id:int,data:s.Review,request:Request,actor=Depends(admin)):
-    return success(campus.review_vehicle(actor.id,vehicle_id,**data.model_dump(),db_path=ctx(request).path))
-
-
 @router.get("/calendar")
 def calendar(request:Request,_=Depends(admin)):
     return [dict(row) for row in trips.calendar(ctx(request).path)]

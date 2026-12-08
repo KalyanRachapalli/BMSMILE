@@ -93,6 +93,19 @@ def initialize_database(db_path: Path = DB_PATH, *, upgrade_original: bool = Fal
         )
     with database(db_path) as conn:
         apply(conn)
+        campus = zone_config["campus"]
+        # The configured campus hub is public reference data, so commuters can
+        # publish rides without waiting for an administrator to create it.
+        conn.execute(
+            """INSERT OR IGNORE INTO campus_stops(name,zone_id,lat,lon,active)
+               VALUES (?,NULL,?,?,1)""",
+            (campus["name"], campus["lat"], campus["lon"]),
+        )
+        conn.execute(
+            """UPDATE campus_stops SET lat=?,lon=?,active=1
+               WHERE name=? AND zone_id IS NULL""",
+            (campus["lat"], campus["lon"], campus["name"]),
+        )
     return zone_config, corridor_config
 
 

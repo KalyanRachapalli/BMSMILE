@@ -120,13 +120,6 @@ def main():
                     login(desktop_admin,url,admin)
                     expect(desktop_admin.get_by_role("heading",name="Transport dashboard")).to_be_visible()
                     select(desktop_admin,"Campus operations")
-                    desktop_admin.get_by_role("tab",name="Vehicle reviews").click()
-                    expect(desktop_admin.get_by_text("Record manual review",exact=True)).to_be_visible()
-                    desktop_admin.get_by_text("Vehicle review was completed",exact=True).click()
-                    desktop_admin.get_by_text("Licence review was completed",exact=True).click()
-                    desktop_admin.get_by_role("button",name="Save review status").click()
-                    expect(desktop_admin.get_by_text("Your changes were saved.")).to_be_visible()
-
                     mobile = browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True,
                                               device_scale_factor=2)
                     login(mobile,url,rider)
@@ -143,7 +136,7 @@ def main():
                     for page in (desktop,desktop_admin,mobile):
                         assert page.get_by_test_id("stException").count()==0
                     browser.close()
-                print("Desktop smoke passed: registration, sign-out and sign-in, demo verification, vehicle creation and administrator review.")
+                print("Desktop smoke passed: registration, sign-out and sign-in, demo verification, vehicle creation and commute setup.")
                 print("390px mobile smoke passed: login, empty home, navigation and verification gate.")
             finally:
                 process.terminate()

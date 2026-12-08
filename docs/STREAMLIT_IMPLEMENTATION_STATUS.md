@@ -1,5 +1,7 @@
 # BMSMiles implementation and verification record
 
+Historical record for the archived Streamlit build. The current FastAPI application does not require or expose administrator reviews for vehicle or licence details.
+
 ## Audit and baseline
 
 This download had no Git metadata, versioned migrations, standalone branding assets or alternative frontend. Its Python and Streamlit code already supported sign-in, profiles, pairwise matching and consent, admin demand and individual impact. The original 40 pytest cases passed on Windows with Python 3.14.8 in 18.66 seconds. The new visual configuration uses a type wordmark and a maroon accent. No institution-supplied logo was available in the source.

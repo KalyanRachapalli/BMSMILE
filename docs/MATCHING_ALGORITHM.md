@@ -1,6 +1,6 @@
 # Matching and ranking
 
-Dated discovery starts from open offers for the chosen residential stop, date and direction. It checks the selected campus point, vehicle reviews and preferences, helmets for bikepool, clashes, both users’ eligibility, blocks, and available seats. It needs at least 15 common minutes across the proposed group and journey. Pending requests and confirming seats are rechecked against live capacity.
+Dated discovery starts from open offers for the chosen residential stop, date and direction. It checks the selected campus point, vehicle availability and preferences, helmets for bikepool, clashes, both users’ ride eligibility, blocks, and available seats. It needs at least 15 common minutes across the proposed group and journey. Pending requests and confirming seats are rechecked against live capacity. Vehicle and licence details are self-reported and are not verified by the app.
 
 Let overlap = max(0, min(end times) − max(start times)). The default dated score is 70 plus 30 times the overlap divided by the shorter window. The base points reward the selected pickup. The first pickup retains its full score, and each later position subtracts two points. All stops share the same seat capacity and campus scheduling window. Route order follows a configured corridor in the direction of travel. Best-match order uses score, overlap, time and ID. Other filters use actual window time, modeled contribution, estimated distance and open seats. Distance sorting is an approximation. Candidates using the same stop can have equal distances.
 

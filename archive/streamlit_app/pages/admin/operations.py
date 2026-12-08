@@ -1,7 +1,5 @@
 """Admin-only configuration. Reports require a separate moderator grant."""
 
-from datetime import timedelta
-
 import streamlit as st
 
 from core import campus, safety, trips
@@ -11,8 +9,8 @@ from archive.streamlit_app.pages.commuter.mobility import action
 
 def render(user_id, network):
     st.header("Campus operations")
-    st.caption("Use only records supplied or approved by the institute. Reviews are manually recorded.")
-    roster, stops, vehicles, dates, pilots, reports = st.tabs(["Campus roster","Pickup points","Vehicle reviews","Calendar","Corridor pilots","Restricted reports"])
+    st.caption("Use only records supplied or approved by the institute.")
+    roster, stops, dates, pilots, reports = st.tabs(["Campus roster","Pickup points","Calendar","Corridor pilots","Restricted reports"])
     with roster:
         st.subheader("Import an approved roster")
         st.code("identity_id,email,category,active",language="text")
@@ -50,23 +48,6 @@ def render(user_id, network):
             lon = st.number_input("Longitude, if approved",-180.0,180.0,format="%.6f")
             if st.form_submit_button("Add approved point"):
                 action(campus.save_stop,user_id,name,zone,lat=lat if coords else None,lon=lon if coords else None)
-    with vehicles:
-        st.subheader("Record manual review")
-        st.caption("Record reviews performed through the approved institutional process. This screen does not verify documents automatically.")
-        records = campus.vehicles(user_id,review=True)
-        if records:
-            options = {row["id"]:row for row in records}
-            with st.form("review_vehicle"):
-                vehicle_id = st.selectbox("Vehicle",list(options),format_func=lambda key:f"{options[key]['model']} · {options[key]['colour']} · record {key}")
-                vehicle_passed = st.checkbox("Vehicle review was completed",value=False)
-                vehicle_date = st.date_input("Vehicle review valid through",trips.today()+timedelta(days=30),min_value=trips.today())
-                licence_passed = st.checkbox("Licence review was completed",value=False)
-                licence_date = st.date_input("Licence review valid through",trips.today()+timedelta(days=30),min_value=trips.today())
-                if st.form_submit_button("Save review status"):
-                    action(campus.review_vehicle,user_id,vehicle_id,vehicle_date if vehicle_passed else None,
-                           licence_date if licence_passed else None)
-        else:
-            st.info("No vehicles have been submitted.")
     with dates:
         st.subheader("Academic calendar")
         for item in trips.calendar():

@@ -4,7 +4,7 @@ These drafts require institutional, legal and insurance review before use with r
 
 ## Privacy notice and retention
 
-Use college email for authentication and identity checks. Use an alias, approximate zone and commute windows for matching. Use vehicle registration and review status for operational coordination. Do not submit exact addresses, identity documents, financial credentials or medical information. Contact disclosure is pairwise, requires mutual consent and can be withdrawn. An operator should define explicit retention schedules for reports, trip and payment records, audit entries and backups before accepting real data. Codes expire after 15 minutes and cannot be redeemed after expiry. Withdrawal does not erase information another participant already saw. Provide an operator contact to handle export, deletion and inactive-account requests.
+Use college email for authentication and account access. Use an alias, approximate zone and commute windows for matching. Vehicle and licence details are self-reported; the app does not collect proof documents or verify driving credentials. Do not submit exact addresses, financial credentials or medical information. Contact disclosure is pairwise, requires mutual consent and can be withdrawn. An operator should define explicit retention schedules for reports, trip and payment records, audit entries and backups before accepting real data. Codes expire after 15 minutes and cannot be redeemed after expiry. Withdrawal does not erase information another participant already saw. Provide an operator contact to handle export, deletion and inactive-account requests.
 
 ## Terms of use
 

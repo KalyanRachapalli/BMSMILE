@@ -1,5 +1,7 @@
 # BMSMiles testing report
 
+Historical report: this walkthrough predates removal of vehicle and licence review. The current application does not require or expose administrator reviews for those details.
+
 ## Automated results
 
 | Check | Environment | Result |
