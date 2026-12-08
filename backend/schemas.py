@@ -21,6 +21,7 @@ class Login(Payload):
 
 class Register(Login):
     consent: bool
+    phone: str = Field(min_length=8,max_length=32)
 
 
 class Email(Payload):
@@ -41,7 +42,7 @@ class Password(Payload):
 
 
 class Phone(Payload):
-    phone: str | None = Field(default=None,max_length=32)
+    phone: str = Field(min_length=8,max_length=32)
 
 
 class CommuteDetails(Payload):

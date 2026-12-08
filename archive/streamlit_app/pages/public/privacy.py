@@ -5,9 +5,9 @@ import streamlit as st
 from config import ADMIN_ARRIVAL_WINDOW_MINUTES, ANONYMITY_K
 
 PRIVACY_NOTICE = (
-    "We store your college email and password hash for sign-in. Your commute profile uses a display "
-    "alias, residential zone, and time windows. Your college email is shared with a matched commuter "
-    "only after both of you consent."
+    "We store your college email, password hash and phone number. Your commute profile uses a display "
+    "alias, residential zone, and time windows. No phone OTP or SMS is sent. Both ride participants can "
+    "see each other's phone number after the driver accepts a request; email still requires mutual consent."
 )
 
 
@@ -16,7 +16,7 @@ def render() -> None:
     st.info(PRIVACY_NOTICE)
     st.subheader("What the app stores")
     st.markdown(
-        "- A bcrypt password hash, account role, consent timestamp, and college email. "
+        "- A bcrypt password hash, account role, consent timestamp, college email and phone number. "
         "The email is in a separate contact table.\n"
         "- An alias, student or staff role, zone, arrival and departure windows, travel mode, "
         "and vehicle and seat preferences.\n"
@@ -25,7 +25,7 @@ def render() -> None:
     )
     st.subheader("Location and contact sharing")
     st.write(
-        "Choose a predefined zone. The app collects no street addresses, GPS, phone numbers, or live locations. "
+        "Choose a predefined zone. The app collects no street addresses, GPS, or live locations. "
         "Zone map points are public neighbourhood centroids."
     )
     st.write(

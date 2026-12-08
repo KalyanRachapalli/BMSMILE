@@ -29,7 +29,7 @@ def login(data: s.Login, request: Request, response: Response):
 @router.post("/auth/register", status_code=201)
 def register(data: s.Register, request: Request, response: Response):
     app = ctx(request)
-    uid = auth.register_commuter(data.email,data.password.get_secret_value(),data.consent,app.path)
+    uid = auth.register_commuter(data.email,data.password.get_secret_value(),data.consent,app.path,phone=data.phone)
     return app.create_session(uid,request.cookies.get(COOKIE),response)
 
 

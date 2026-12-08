@@ -103,8 +103,7 @@ def journeys(request:Request,page:int=Query(0,ge=0,le=200),actor=Depends(commute
         value = {key:row[key] for key in public_booking}
         if row["state"] not in {"confirmed","boarded","completed"}:
             value["model"] = value["colour"] = None
-        value.update(as_driver=driver,consented=bool(row["driver_consent_at" if driver else "rider_consent_at"]),
-                     phone_consented=bool(row["phone_consented"]))
+        value.update(as_driver=driver,consented=bool(row["driver_consent_at" if driver else "rider_consent_at"]))
         your_bookings.append(value)
     return {"rides":[dict(row) for row in rides],"bookings":your_bookings}
 
@@ -130,11 +129,6 @@ def share(booking_id:int,data:s.Consent,request:Request,actor=Depends(commuter))
 @router.get("/bookings/{booking_id}/phone")
 def shared_phone(booking_id:int,request:Request,actor=Depends(commuter)):
     return {"phone":phone.shared_phone(actor.id,booking_id,ctx(request).path)}
-
-
-@router.post("/bookings/{booking_id}/phone-consent")
-def share_phone(booking_id:int,data:s.Consent,request:Request,actor=Depends(commuter)):
-    return success(phone.consent(actor.id,booking_id,data.share,ctx(request).path))
 
 
 @router.post("/bookings/{booking_id}/boarding-code")

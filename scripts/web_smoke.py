@@ -142,6 +142,7 @@ def browser_run(url,accounts,output,channel):
         expect(newcomer.get_by_role("heading",name="Create an account")).to_be_visible()
         capture(newcomer,output,"02a-registration")
         newcomer.get_by_label("College email").fill("synthetic.new@"+driver[0].split("@")[1])
+        newcomer.get_by_label("Phone number").fill("+919876543210")
         password=token_urlsafe(20)
         newcomer.get_by_label("Password",exact=True).fill(password)
         newcomer.get_by_label("Confirm password").fill(password)
@@ -311,7 +312,8 @@ def main():
         # These 16 accounts belong only to this explicitly labelled test fixture.
         domain=accounts[0][0].split("@")[1]
         for index in range(16):
-            uid=auth.register_commuter(f"synthetic.analytics{index}@{domain}",token_urlsafe(20),True,db)
+            uid=auth.register_commuter(f"synthetic.analytics{index}@{domain}",token_urlsafe(20),True,db,
+                                       phone=f"+91900000{index:04d}")
             save_profile(uid,CommuteProfile(f"Synthetic cohort {index}","student","hebbal",510,540,960,990,"bus"),db)
         with socket.socket() as s:
             s.bind(("127.0.0.1",0))

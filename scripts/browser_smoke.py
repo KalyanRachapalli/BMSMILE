@@ -39,6 +39,7 @@ def check_registration(page, url, domain):
     select(page,"Register")
     expect(page.get_by_role("heading",name="Create a commuter account")).to_be_visible()
     email_input = page.get_by_label("College email")
+    page.get_by_label("Phone number").fill("+919876543210")
     password_input = page.get_by_label("Password",exact=True)
     confirmation = page.get_by_label("Confirm password")
     email_input.fill(email)

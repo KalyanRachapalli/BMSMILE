@@ -57,7 +57,8 @@ def make_user(db_path, monkeypatch):
         if email is None:
             email = f"test{next(ids)}@{config.COLLEGE_EMAIL_DOMAIN.strip()}"
         register = create_admin if admin else register_commuter
-        user_id = register(email, TEST_PASSWORD, True, db_path)
+        user_id = (register(email, TEST_PASSWORD, True, db_path) if admin else
+                   register(email, TEST_PASSWORD, True, db_path, phone="+919000000001"))
         if profile is not None:
             save_profile(user_id, profile, db_path)
         return user_id

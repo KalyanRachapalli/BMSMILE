@@ -78,9 +78,11 @@ class Context:
             profile = conn.execute("SELECT alias FROM profiles WHERE user_id=?",(actor.id,)).fetchone()
             preferences = conn.execute("SELECT 1 FROM commuter_preferences WHERE user_id=?", (actor.id,)).fetchone()
             moderator = conn.execute("SELECT 1 FROM moderators WHERE user_id=?",(actor.id,)).fetchone()
+            phone_on_file = conn.execute("SELECT 1 FROM contact_details WHERE user_id=? AND phone IS NOT NULL",(actor.id,)).fetchone()
             return {"role":actor.role,"alias":profile[0] if profile else None,
                     "eligible":security.eligible(conn,actor.id),
                     "commute_configured":bool(profile and preferences),
+                    "phone_on_file":bool(phone_on_file),
                     "moderator":bool(moderator and actor.role=="admin"),
                     "csrf":self.csrf(actor.token)}
 

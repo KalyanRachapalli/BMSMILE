@@ -21,7 +21,7 @@ def login(client, email, password):
 
 def test_register_signout_signin_and_csrf(db_path,test_password):
     with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
-        data={"email":"web-reg@"+config.COLLEGE_EMAIL_DOMAIN,"password":test_password,"consent":True}
+        data={"email":"web-reg@"+config.COLLEGE_EMAIL_DOMAIN,"password":test_password,"consent":True,"phone":"+919876543210"}
         assert client.get(API+"/profile").status_code==401
         assert client.post(API+"/auth/register",json=data,headers={"Origin":"https://invalid.example"}).status_code==403
         created=client.post(API+"/auth/register",json=data)

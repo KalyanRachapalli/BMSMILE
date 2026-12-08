@@ -98,8 +98,8 @@ def _populate(db_path: Path, seed: int, month: str, demo_password: str) -> SeedS
     network = CommuteNetwork.from_config(*initialize_database(db_path))
     rng = Random(seed)
     create_admin(demo_email(ADMIN_LOCAL_PART), demo_password, True, db_path)
-    driver_id = register_commuter(demo_email(DRIVER_LOCAL_PART), demo_password, True, db_path)
-    rider_id = register_commuter(demo_email(RIDER_LOCAL_PART), demo_password, True, db_path)
+    driver_id = register_commuter(demo_email(DRIVER_LOCAL_PART), demo_password, True, db_path, phone="+919000000001")
+    rider_id = register_commuter(demo_email(RIDER_LOCAL_PART), demo_password, True, db_path, phone="+919000000002")
     save_profile(driver_id, CommuteProfile(
         "Demo Driver", "staff", "hebbal", 510, 540, 960, 990, "car",
         vehicle_type="car", fuel_type="petrol", mileage_km_per_litre=15, seats_offered=2,

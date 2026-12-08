@@ -9,6 +9,7 @@ from core.clock import epoch as time
 import bcrypt
 
 from config import COLLEGE_EMAIL_DOMAIN, DB_PATH
+from core.contact import normalize_phone
 from core.db import database, initialize_database
 
 MIN_PASSWORD_LENGTH = 10
@@ -45,9 +46,9 @@ def normalize_email(email: str) -> str:
 
 
 def register_commuter(
-    email: str, password: str, consent: bool, db_path: Path = DB_PATH
+    email: str, password: str, consent: bool, db_path: Path = DB_PATH, *, phone: str
 ) -> int:
-    return _register_account(email, password, consent, "commuter", db_path)
+    return _register_account(email, password, consent, "commuter", db_path, phone=phone)
 
 
 def create_admin(
@@ -57,10 +58,12 @@ def create_admin(
     return _register_account(email, password, consent, "admin", db_path)
 
 
-def _register_account(email: str, password: str, consent: bool, role: str, db_path: Path) -> int:
+def _register_account(email: str, password: str, consent: bool, role: str, db_path: Path,
+                      *, phone: str | None = None) -> int:
     if not consent:
         raise ValueError("Confirm the privacy notice before creating an account.")
     email = normalize_email(email)
+    phone = normalize_phone(phone) if phone is not None else None
     password_hash = new_password_hash(password)
 
     with database(db_path) as conn:
@@ -73,8 +76,8 @@ def _register_account(email: str, password: str, consent: bool, role: str, db_pa
             (password_hash, role),
         ).lastrowid
         contact = conn.execute(
-            "INSERT INTO contact_details (user_id, email) VALUES (?, ?) ON CONFLICT (email) DO NOTHING",
-            (user_id, email),
+            "INSERT INTO contact_details (user_id, email, phone) VALUES (?, ?, ?) ON CONFLICT (email) DO NOTHING",
+            (user_id, email, phone),
         )
         if contact.rowcount == 0:
             raise ValueError("An account already exists for this email. Sign in to continue.")

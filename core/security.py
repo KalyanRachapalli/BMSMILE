@@ -50,12 +50,13 @@ def eligible(conn, user_id):
     rides_enabled = (synthetic and config.DEMO_MODE) or config.REAL_TRIPS_ENABLED
     if not rides_enabled:
         return False
-    return bool(conn.execute("SELECT 1 FROM profiles WHERE user_id=?", (user_id,)).fetchone())
+    return bool(conn.execute("""SELECT 1 FROM profiles p JOIN contact_details c ON c.user_id=p.user_id
+                              WHERE p.user_id=? AND c.phone IS NOT NULL""", (user_id,)).fetchone())
 
 
 def require_eligible(conn, user_id):
     if not eligible(conn, user_id):
-        raise PermissionError("Complete your commute profile and make sure ride booking is enabled.")
+        raise PermissionError("Add your phone number, complete your commute profile and make sure ride booking is enabled.")
 
 
 def is_synthetic(conn):

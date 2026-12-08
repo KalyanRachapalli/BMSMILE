@@ -7,7 +7,7 @@ It finds BMSIT&M commuters who can share part of a journey or coordinate a trans
 
 ### 2. What personal data do you store, and where?
 
-The profile stores an alias, zone, commute windows, role, and travel and vehicle preferences. The user table stores a bcrypt password hash, app role and consent timestamp. The college email lives in the contact table. The app collects no home address, phone number, or GPS location.
+The profile stores an alias, zone, commute windows, role, and travel and vehicle preferences. The user table stores a bcrypt password hash, app role and consent timestamp. The contact table stores the college email and phone number. Phone numbers are stored as plain text in SQLite, are not OTP-verified, and are visible only to the other participant after a driver accepts the ride request. The app collects no home address or GPS location.
 
 ### 3. What is a geohash, and why did you use named zones?
 

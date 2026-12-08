@@ -48,6 +48,10 @@ function Eligibility(){
   <b>Set up your commute</b>
   <Link className="text-link" to="/onboarding">Continue to commute setup <ArrowRight size={15}/></Link>
  </div></div>
+ if(member&&!member.phone_on_file)return <div className="notice"><ShieldCheck size={21}/><div>
+  <b>Add your phone number to use ride booking</b>
+  <Link className="text-link" to="/account">Save a phone number in Account settings <ArrowRight size={15}/></Link>
+ </div></div>
  return <div className="notice"><ShieldCheck size={21}/><div>
   <b>{ridesEnabled?'Rides are unavailable for this account':'Ride booking is disabled on this installation'}</b>
  </div></div>

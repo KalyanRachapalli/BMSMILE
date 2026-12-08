@@ -30,8 +30,8 @@ def main():
         path=Path(directory)/"benchmark.db"
         initialize_database(path)
         admin=create_admin("benchmark.admin@"+config.COLLEGE_EMAIL_DOMAIN.strip(),"BenchAdminPassphrase!2040",True,path)
-        driver=register_commuter("benchmark.driver@"+config.COLLEGE_EMAIL_DOMAIN.strip(),"BenchDriverPassphrase!2040",True,path)
-        rider=register_commuter("benchmark.rider@"+config.COLLEGE_EMAIL_DOMAIN.strip(),"BenchRiderPassphrase!2040",True,path)
+        driver=register_commuter("benchmark.driver@"+config.COLLEGE_EMAIL_DOMAIN.strip(),"BenchDriverPassphrase!2040",True,path,phone="+919000000001")
+        rider=register_commuter("benchmark.rider@"+config.COLLEGE_EMAIL_DOMAIN.strip(),"BenchRiderPassphrase!2040",True,path,phone="+919000000002")
         roster="identity_id,email,category,active\nBENCHDRV,benchmark.driver@"+config.COLLEGE_EMAIL_DOMAIN.strip()+",staff,1\nBENCHRID,benchmark.rider@"+config.COLLEGE_EMAIL_DOMAIN.strip()+",student,1\n"
         campus.import_roster(admin,roster,path)
         for user in (driver,rider):

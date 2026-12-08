@@ -423,7 +423,6 @@ def my_journeys(user_id, *, page=0, db_path=config.DB_PATH):
             ).fetchone())
         rows = conn.execute("""
             SELECT b.*, t.driver_id,t.day,t.direction,t.start_min AS trip_start,t.end_min AS trip_end,
-                   EXISTS(SELECT 1 FROM booking_phone_consents pc WHERE pc.booking_id=b.id AND pc.user_id=?) AS phone_consented,
                    t.reconfirm,t.status AS trip_status,v.kind,v.model,v.colour,
                    s.name AS stop_name,rs.sequence AS pickup_sequence,
                    (SELECT count(*) FROM ride_stops route WHERE route.ride_id=t.id) AS pickup_stop_count,
@@ -434,7 +433,7 @@ def my_journeys(user_id, *, page=0, db_path=config.DB_PATH):
             JOIN campus_stops c ON c.id=t.campus_id
             JOIN profiles driver ON driver.user_id=t.driver_id JOIN profiles rider ON rider.user_id=b.rider_id
             WHERE ? IN (t.driver_id,b.rider_id) ORDER BY t.day>=? DESC,t.day DESC,b.id DESC LIMIT 30 OFFSET ?
-        """,(user_id,user_id,user_id,today().isoformat(),30*max(page,0))).fetchall()
+        """,(user_id,user_id,today().isoformat(),30*max(page,0))).fetchall()
     return rides,rows
 
 

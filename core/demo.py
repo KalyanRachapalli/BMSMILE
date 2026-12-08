@@ -24,8 +24,8 @@ def build(destination):
         path = Path(temp)/"demo.db"
         initialize_database(path)
         admin = create_admin(*credentials[0],True,path)
-        driver = register_commuter(*credentials[1],True,path)
-        rider = register_commuter(*credentials[2],True,path)
+        driver = register_commuter(*credentials[1],True,path,phone="+919000000001")
+        rider = register_commuter(*credentials[2],True,path,phone="+919000000002")
         for uid,name,mode in ((driver,"Synthetic Driver","car"),(rider,"Synthetic Rider","bus")):
             save_profile(uid,CommuteProfile(name,"student","hebbal",510,540,960,990,mode),path)
         campus.import_roster(admin,"identity_id,email,category,active\n" +

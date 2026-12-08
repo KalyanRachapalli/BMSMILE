@@ -99,8 +99,8 @@ def test_account_deletion_cascades_and_preserves_other_users(
 def test_registration_rejects_wrong_domain_and_missing_consent(db_path, test_password):
     domain = config.COLLEGE_EMAIL_DOMAIN.strip()
     with pytest.raises(ValueError, match="college email"):
-        register_commuter(f"demo@{domain}.invalid", test_password, True, db_path)
+        register_commuter(f"demo@{domain}.invalid", test_password, True, db_path, phone="+919000000001")
     with pytest.raises(ValueError, match="privacy notice"):
-        register_commuter(f"demo@{domain}", test_password, False, db_path)
+        register_commuter(f"demo@{domain}", test_password, False, db_path, phone="+919000000001")
     with database(db_path) as conn:
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0

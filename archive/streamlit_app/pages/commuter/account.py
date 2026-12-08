@@ -48,7 +48,8 @@ def _submit_registration() -> None:
         state["register_error"] = "The passwords do not match."
         return
     try:
-        user_id = register_commuter(state["register_email"], password, state["register_consent"])
+        user_id = register_commuter(state["register_email"], password, state["register_consent"],
+                                    phone=state["register_phone"])
     except ValueError as error:
         state["register_error"] = str(error)
     except sqlite3.Error:
@@ -78,6 +79,8 @@ def render_register() -> None:
         st.text_input(
             "College email", placeholder=f"alias@{COLLEGE_EMAIL_DOMAIN}", max_chars=254, key="register_email"
         )
+        st.text_input("Phone number", placeholder="+919876543210", max_chars=32,
+                      help="Use international format. No OTP or SMS is sent.", key="register_phone")
         st.text_input(
             "Password", type="password", max_chars=72, help="At least 10 characters, up to 72 UTF-8 bytes.",
             key="register_password",
