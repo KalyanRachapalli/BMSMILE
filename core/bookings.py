@@ -284,6 +284,7 @@ def _close_unresolved(conn, now):
             continue
         conn.execute("UPDATE bookings SET state=?,driver_consent_at=NULL,rider_consent_at=NULL WHERE id=?",
                      (state,row["id"]))
+        conn.execute("DELETE FROM booking_phone_consents WHERE booking_id=?",(row["id"],))
         conn.execute("DELETE FROM boarding_codes WHERE booking_id=?", (row["id"],))
         for recipient in (row["driver_id"],row["rider_id"]):
             notify(conn,recipient,f"{state}:{row['id']}",message)
@@ -321,12 +322,14 @@ def act(user_id, booking_id, action, *, network=None, agree=False, reason="", db
                 notify(conn,rider,f"driver-seat-cancel:{booking_id}","The driver cancelled your seat booking. Review My Trips for details.")
             else:
                 notify(conn,driver,f"cancel:{booking_id}","A seat booking was cancelled by the rider.")
+            conn.execute("DELETE FROM booking_phone_consents WHERE booking_id=?",(booking_id,))
         elif action == "no_show" and current == "confirmed":
             if campus_now() < window_at(datetime.fromisoformat(trip["day"]).date(),
                                        trip["end_min"]+config.TRIP_BUFFER_MINUTES):
                 raise ValueError("Wait until the journey window and waiting period have passed.")
             conn.execute("""UPDATE bookings SET state='no_show',driver_consent_at=NULL,rider_consent_at=NULL
                             WHERE id=?""",(booking_id,))
+            conn.execute("DELETE FROM booking_phone_consents WHERE booking_id=?",(booking_id,))
             notify(conn,driver if user_id == rider else rider,f"no-show:{booking_id}","A participant recorded a no-show. You can submit a report for review.")
         else:
             raise ValueError("This action is unavailable in the current booking state.")
@@ -421,6 +424,7 @@ def my_journeys(user_id, *, page=0, db_path=config.DB_PATH):
             ).fetchone())
         rows = conn.execute("""
             SELECT b.*, t.driver_id,t.day,t.direction,t.start_min AS trip_start,t.end_min AS trip_end,
+                   EXISTS(SELECT 1 FROM booking_phone_consents pc WHERE pc.booking_id=b.id AND pc.user_id=?) AS phone_consented,
                    t.reconfirm,t.status AS trip_status,v.kind,v.model,v.colour,
                    CASE WHEN b.state IN ('confirmed','boarded','completed') THEN s.name END AS stop_name,
                    c.name AS campus_name,CASE WHEN b.rider_id=? THEN driver.alias ELSE rider.alias END AS peer_alias
@@ -428,7 +432,7 @@ def my_journeys(user_id, *, page=0, db_path=config.DB_PATH):
             JOIN campus_stops s ON s.id=coalesce(b.pickup_stop_id,t.stop_id) JOIN campus_stops c ON c.id=t.campus_id
             JOIN profiles driver ON driver.user_id=t.driver_id JOIN profiles rider ON rider.user_id=b.rider_id
             WHERE ? IN (t.driver_id,b.rider_id) ORDER BY t.day>=? DESC,t.day DESC,b.id DESC LIMIT 30 OFFSET ?
-        """,(user_id,user_id,today().isoformat(),30*max(page,0))).fetchall()
+        """,(user_id,user_id,user_id,today().isoformat(),30*max(page,0))).fetchall()
     return rides,rows
 
 

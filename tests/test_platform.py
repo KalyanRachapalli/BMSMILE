@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 import config
-from core import auth, bookings, campus, mail, notifications, safety, security, trips
+from core import auth, bookings, campus, mail, notifications, phone, safety, security, trips
 from core import clock
 from core.admin import load_dashboard, published_dashboard
 from core.db import database, initialize_database
@@ -231,6 +231,43 @@ def test_unresolved_bookings_close_and_notify(setup_platform, db_path, network, 
     with pytest.raises(ValueError, match="after both participants"):
         safety.rate(rider, ids[rider], 5, db_path)
     assert safety.report(rider, ids[rider], "Other concern", "No arrival was confirmed.", db_path)
+
+
+def test_phone_sharing_is_mutual_separate_and_cleared_on_block_or_cancel(setup_platform,db_path,network):
+    _,(driver,rider,_,second_rider),leg=setup_platform
+    ride=trips.offer(driver,leg,DAY,db_path=db_path)
+    for person in (rider,second_rider):
+        bookings.request_seat(person,ride,leg.stop_id,510,560,None,False,db_path)
+    with database(db_path) as conn:
+        ids={row["rider_id"]:row["id"] for row in conn.execute("SELECT id,rider_id FROM bookings")}
+    for person in (rider,second_rider):
+        bookings.act(driver,ids[person],"accept",network=network,db_path=db_path)
+        bookings.act(person,ids[person],"confirm",agree=True,db_path=db_path)
+    phone.save_phone(driver,"+91 98765 43210",db_path)
+    phone.save_phone(rider,"+919876543211",db_path)
+    phone.save_phone(second_rider,"+919876543212",db_path)
+    with pytest.raises(ValueError,match="international phone"):
+        phone.save_phone(rider,"not a phone",db_path)
+    phone.consent(driver,ids[rider],True,db_path)
+    assert phone.shared_phone(driver,ids[rider],db_path) is None
+    phone.consent(rider,ids[rider],True,db_path)
+    assert phone.shared_phone(driver,ids[rider],db_path)=="+919876543211"
+    assert phone.shared_phone(rider,ids[rider],db_path)=="+919876543210"
+    with database(db_path) as conn:
+        booking=conn.execute("SELECT driver_consent_at,rider_consent_at FROM bookings WHERE id=?",(ids[rider],)).fetchone()
+        assert tuple(booking)==(None,None)  # Phone consent does not grant email consent.
+    safety.set_block(driver,rider,db_path=db_path)
+    assert phone.shared_phone(driver,ids[rider],db_path) is None
+    with database(db_path) as conn:
+        assert conn.execute("SELECT count(*) FROM booking_phone_consents WHERE booking_id=?",(ids[rider],)).fetchone()[0]==0
+
+    phone.consent(driver,ids[second_rider],True,db_path)
+    phone.consent(second_rider,ids[second_rider],True,db_path)
+    assert phone.shared_phone(driver,ids[second_rider],db_path)=="+919876543212"
+    bookings.act(driver,ids[second_rider],"cancel",reason="Schedule changed",db_path=db_path)
+    assert phone.shared_phone(driver,ids[second_rider],db_path) is None
+    with database(db_path) as conn:
+        assert conn.execute("SELECT count(*) FROM booking_phone_consents WHERE booking_id=?",(ids[second_rider],)).fetchone()[0]==0
 
 
 def test_editing_validates_and_notifies_affected_pending_requests(setup_platform, db_path, network):

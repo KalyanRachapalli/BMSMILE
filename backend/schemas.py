@@ -44,6 +44,10 @@ class Password(Payload):
     new_password: SecretStr | None = Field(default=None,max_length=72)
 
 
+class Phone(Payload):
+    phone: str | None = Field(default=None,max_length=32)
+
+
 class CommuteDetails(Payload):
     zone_id: str = Field(max_length=80)
     arrival_start: int = Field(ge=0,lt=1440)

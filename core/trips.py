@@ -306,6 +306,7 @@ def _cancel_trip(conn, trip, reason):
     for row in conn.execute("""SELECT rider_id,id FROM bookings WHERE trip_id=?
                               AND state IN ('requested','accepted','confirmed')""", (trip["id"],)).fetchall():
         notify(conn,row["rider_id"],f"driver-cancel:{row['id']}","A driver cancelled a journey. Check My Trips for details and Find a Ride for alternatives.")
+        conn.execute("DELETE FROM booking_phone_consents WHERE booking_id=?",(row["id"],))
     conn.execute("""UPDATE bookings SET state='cancelled',reason=?,driver_consent_at=NULL,rider_consent_at=NULL
                     WHERE trip_id=? AND state IN ('requested','accepted','confirmed')""", (reason,trip["id"]))
     conn.execute("UPDATE trips SET status='cancelled' WHERE id=?", (trip["id"],))
@@ -330,6 +331,7 @@ def close_account_journeys(conn, user_id):
                                WHERE b.rider_id=? AND t.day>=? AND b.state IN ('requested','accepted','confirmed')""",
                             (user_id,today().isoformat())).fetchall():
         notify(conn,row["driver_id"],f"account-cancel:{row['id']}","A seat booking closed because the rider is no longer eligible.")
+        conn.execute("DELETE FROM booking_phone_consents WHERE booking_id=?",(row["id"],))
         conn.execute("UPDATE bookings SET state='cancelled',driver_consent_at=NULL,rider_consent_at=NULL WHERE id=?",(row["id"],))
 
 

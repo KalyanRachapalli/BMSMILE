@@ -2,7 +2,7 @@ from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 import config
-from core import auth, campus, profiles, security
+from core import auth, campus, phone, profiles, security
 from core.institutional_id import normalize_identity, valid_identity
 from core.db import database
 from . import schemas as s
@@ -125,6 +125,16 @@ def get_profile(request: Request,actor=Depends(commuter)):
 def save_profile(data: s.Profile,request: Request,actor=Depends(commuter)):
     profiles.save_profile(actor.id,profiles.CommuteProfile(**data.model_dump()),ctx(request).path)
     return {"ok":True}
+
+
+@router.get("/profile/phone")
+def get_phone(request:Request,actor=Depends(commuter)):
+    return phone.own_phone(actor.id,ctx(request).path)
+
+
+@router.put("/profile/phone")
+def save_phone(data:s.Phone,request:Request,actor=Depends(commuter)):
+    return phone.save_phone(actor.id,data.phone,ctx(request).path)
 
 
 @router.put("/profile/preferences")

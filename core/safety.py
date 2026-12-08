@@ -42,6 +42,9 @@ def set_block(actor, peer, enabled=True, db_path=config.DB_PATH):
                         WHERE (rider_id=? AND trip_id IN (SELECT id FROM trips WHERE driver_id=?)) OR
                               (rider_id=? AND trip_id IN (SELECT id FROM trips WHERE driver_id=?))""",
                      (actor,peer,peer,actor))
+        conn.execute("""DELETE FROM booking_phone_consents WHERE booking_id IN (
+                       SELECT b.id FROM bookings b JOIN trips t ON t.id=b.trip_id
+                       WHERE b.rider_id IN (?,?) AND t.driver_id IN (?,?))""",(actor,peer,actor,peer))
 
 
 def block_booking(actor, booking_id, db_path=config.DB_PATH):
@@ -122,6 +125,7 @@ def arrive(actor, booking_id, db_path=config.DB_PATH):
         count = conn.execute("SELECT count(*) FROM trip_arrivals WHERE booking_id=?",(booking_id,)).fetchone()[0]
         if count == 2:
             conn.execute("UPDATE bookings SET state='completed' WHERE id=?",(booking_id,))
+            conn.execute("DELETE FROM booking_phone_consents WHERE booking_id=?",(booking_id,))
             notify(conn,row["rider_id"],f"complete:{booking_id}","Both participants confirmed arrival.")
             notify(conn,trip["driver_id"],f"complete:{booking_id}","Both participants confirmed arrival.")
         return count == 2
