@@ -95,7 +95,8 @@ def journeys(request:Request,page:int=Query(0,ge=0,le=200),actor=Depends(commute
     app = ctx(request)
     rides, rows = bookings.my_journeys(actor.id,page=page,db_path=app.path)
     public_booking = ("id","trip_id","state","day","direction","trip_start","trip_end","reconfirm","kind","model",
-                      "colour","stop_name","campus_name","peer_alias","fare_paise","reason","confirm_by")
+                      "colour","stop_name","pickup_sequence","pickup_stop_count","campus_name","peer_alias",
+                      "fare_paise","reason","confirm_by")
     your_bookings = []
     for row in rows:
         driver = row["driver_id"] == actor.id

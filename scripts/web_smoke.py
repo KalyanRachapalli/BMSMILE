@@ -248,6 +248,7 @@ def browser_run(url,accounts,output,channel):
         expect(passenger.get_by_text("Seat request sent.",exact=False)).to_be_visible()
         desk.goto(url+"/trips?tab=requests")
         desk.get_by_role("button",name="View trip").click()
+        expect(desk.get_by_text("Pickup: Synthetic Hebbal meeting point · stop 1 of 1 along the route",exact=True)).to_be_visible()
         desk.get_by_role("button",name="Accept seat").click()
         expect(desk.get_by_text("Changes saved.",exact=True)).to_be_visible()
         passenger.goto(url+"/trips?tab=requests")

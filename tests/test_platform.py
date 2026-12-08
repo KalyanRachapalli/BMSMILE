@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import smtplib
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -129,7 +130,17 @@ def test_multi_stop_search_booking_capacity_and_direction(setup_platform, db_pat
         with database(db_path) as conn:
             booking = conn.execute("SELECT id,pickup_stop_id FROM bookings WHERE rider_id=?", (rider,)).fetchone()
         assert booking["pickup_stop_id"] == stop
+        _, driver_view = bookings.my_journeys(driver, db_path=db_path)
+        visible = next(row for row in driver_view if row["id"] == booking["id"])
+        expected_sequence = 1 if stop == jakkur else 2
+        assert (visible["stop_name"],visible["pickup_sequence"],visible["pickup_stop_count"]) == (
+            "Jakkur fixture" if stop == jakkur else "Yelahanka fixture", expected_sequence, 2
+        )
         bookings.act(driver, booking["id"], "accept", network=network, db_path=db_path)
+    _, driver_bookings = bookings.my_journeys(driver, db_path=db_path)
+    pickup_details = {(row["stop_name"], row["pickup_sequence"], row["pickup_stop_count"])
+                      for row in driver_bookings if row["trip_id"] == ride}
+    assert pickup_details == {("Jakkur fixture",1,2),("Yelahanka fixture",2,2)}
     assert not find(outsider, jakkur)
     with pytest.raises(ValueError, match="no longer fits"):
         bookings.request_seat(outsider, ride, jakkur, 510, 560, None, False, db_path)
@@ -329,17 +340,62 @@ def test_queued_ride_emails_and_background_reminders(setup_platform, db_path, ne
     notifications.maybe_remind(db_path=db_path)
     notifications.maybe_remind(db_path=db_path)
     with database(db_path) as conn:
-        assert conn.execute("SELECT user_id FROM notifications WHERE event_key LIKE 'reminder:%'").fetchone()[0] == rider
+        reminder_users = {row[0] for row in conn.execute(
+            "SELECT user_id FROM notifications WHERE event_key LIKE 'reminder:%'")}
+        assert reminder_users == {rider}  # driver is in quiet hours; rider is not
         for i,event in enumerate(("decline","driver-cancel","cancel","no-show","driver-edit")):
             trips.notify(conn,rider,f"{event}:test{i}","Test notice")
         trips.notify(conn,quiet,"accept:opt-out","Test notice")
         assert conn.execute("SELECT count(*) FROM notification_email_outbox").fetchone()[0] == 7
+        assert not conn.execute("""SELECT 1 FROM notification_email_outbox o
+            JOIN notifications n ON n.id=o.notification_id WHERE n.user_id=?""", (quiet,)).fetchone()
     assert not sent
     mail.deliver_due(db_path,limit=1)
     assert len(sent) == 1
     with database(db_path) as conn:
         assert conn.execute("SELECT status,attempts FROM notification_email_outbox ORDER BY notification_id").fetchone()[:] == ("pending",1)
         assert conn.execute("SELECT state FROM bookings WHERE id=?", (identifier,)).fetchone()[0] == "confirmed"
+
+
+def test_smtp_failure_does_not_break_accept_or_driver_cancel(setup_platform,db_path,network,monkeypatch):
+    driver,rider,_,_ = setup_platform[1]
+    leg = setup_platform[2]
+    monkeypatch.setattr(security,"smtp_configured",lambda:True)
+    attempts=[]
+
+    def fail_delivery(*args):
+        attempts.append(args)
+        raise smtplib.SMTPServerDisconnected("simulated SMTP outage")
+
+    monkeypatch.setattr(security,"deliver_email",fail_delivery)
+    ride=trips.offer(driver,leg,DAY,db_path=db_path)
+    assert bookings.request_seat(rider,ride,leg.stop_id,510,560,None,False,db_path)
+    with database(db_path) as conn:
+        booking_id=conn.execute("SELECT id FROM bookings WHERE trip_id=?",(ride,)).fetchone()[0]
+
+    bookings.act(driver,booking_id,"accept",network=network,db_path=db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?",(booking_id,)).fetchone()[0]=="accepted"
+    assert attempts==[]  # accept only queues email; it never calls SMTP inline
+
+    mail.deliver_due(db_path,limit=1)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?",(booking_id,)).fetchone()[0]=="accepted"
+    assert len(attempts)==1
+
+    assert trips.cancel_trip(driver,ride,"Operator test cancellation",db_path)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?",(booking_id,)).fetchone()[0]=="cancelled"
+    mail.deliver_due(db_path,limit=1)
+    with database(db_path) as conn:
+        assert conn.execute("SELECT state FROM bookings WHERE id=?",(booking_id,)).fetchone()[0]=="cancelled"
+        failed_events={row[0] for row in conn.execute("""
+            SELECT n.event_key FROM notification_email_outbox o
+            JOIN notifications n ON n.id=o.notification_id WHERE o.attempts=1
+        """)}
+    assert len(attempts)==2
+    assert any(event.startswith("accept:") for event in failed_events)
+    assert any(event.startswith("driver-cancel:") for event in failed_events)
 
 
 def test_original_is_not_the_default_and_unsupported_migration_is_rejected(tmp_path):

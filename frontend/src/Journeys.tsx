@@ -61,11 +61,12 @@ function BookingCard({booking:b}:{booking:Booking}){
  const status=(name:string,agree=false,reason='')=>action.run(path+'/status',{action:name,agree,reason})
  return <article className="panel trip-card"><div className="ride-meta"><div className="identity"><Avatar name={b.peer_alias}/><div><h3>{b.campus_name}</h3><p>{b.as_driver?'Rider':'Driver'} · {b.peer_alias}</p></div></div><Badge tone={['confirmed','completed'].includes(b.state)?'green':'neutral'}>{bookingLabel(b.state)}</Badge></div>
  <p className="route-summary"><CalendarDays size={16}/> {dateLabel(b.day)} · {direction(b.direction)} · {clock(b.trip_start)}–{clock(b.trip_end)}</p>
+ {b.stop_name&&<p className="pickup-position">Pickup: {b.stop_name} · stop {b.pickup_sequence} of {b.pickup_stop_count} along the route</p>}
  {b.fare_paise!==null&&<p><b>{money(b.fare_paise)}</b> <span className="muted">agreed contribution estimate</span></p>}
  <Button kind="secondary" onClick={()=>setDetail(true)}>View trip <ArrowRight size={16}/></Button>
  {detail&&<Modal title={b.campus_name} description={dateLabel(b.day)+' · '+clock(b.trip_start)+'–'+clock(b.trip_end)} open onOpenChange={open=>{setDetail(open);if(!open){setShowCode('');setShowContact(false);setConfirm(false)}}}>
  {stages.includes(b.state)&&<ol className="progress trip-progress">{stages.map((s,i)=><li key={s} aria-current={s===b.state?'step':undefined}><b>{i+1}</b>{s}</li>)}</ol>}
- <p>{bookingLabel(b.state)} · {b.peer_alias}{b.stop_name?' · '+b.stop_name:''}{b.model?' · '+b.colour+' '+b.model:''}</p>{b.reason&&<p className="muted">{b.reason}</p>}
+ <p>{bookingLabel(b.state)} · {b.peer_alias}{b.model?' · '+b.colour+' '+b.model:''}</p>{b.reason&&<p className="muted">{b.reason}</p>}
  {Boolean(b.reconfirm)&&<p className="notice">The driver needs to reconfirm this journey after a calendar change.</p>}
  {b.fare_paise!==null&&<p><strong>{money(b.fare_paise)}</strong> estimated contribution. The amount was snapshotted on acceptance.</p>}
  {b.state==='requested'&&b.as_driver&&<div className="actions"><Button disabled={action.pending} onClick={()=>status('accept')}>Accept seat</Button><Button kind="secondary" disabled={action.pending} onClick={()=>status('decline')}>Decline</Button></div>}
