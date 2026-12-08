@@ -1,5 +1,6 @@
 """Upgrade a temporary SQLite backup and compare its core row counts."""
 
+import argparse
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -13,11 +14,15 @@ from core.migrations import copy_database
 
 
 def main() -> None:
-    if not ORIGINAL_DB_PATH.is_file():
-        raise SystemExit(f"Original database not found: {ORIGINAL_DB_PATH}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=ORIGINAL_DB_PATH,
+                        help="SQLite database to back up and test (default: original mobility.db)")
+    source = parser.parse_args().source.resolve()
+    if not source.is_file():
+        raise SystemExit(f"Source database not found: {source}")
     with TemporaryDirectory(prefix="bmsmiles-migration-copy-") as directory:
         copy = Path(directory) / "mobility-copy.db"
-        copy_database(ORIGINAL_DB_PATH, copy)
+        copy_database(source, copy)
         with database(copy) as conn:
             available_tables = {row[0] for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table'"
