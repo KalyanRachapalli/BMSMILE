@@ -1,7 +1,8 @@
 """Ride discovery and transactional seat allocation."""
 
 from decimal import Decimal, ROUND_DOWN
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from heapq import nsmallest
 from itertools import combinations, islice
 
 import config
@@ -44,39 +45,69 @@ def fare(trip, network):
     return int(total) // (trip["seats"] + 1), int(total) // 2, route
 
 
-def _fit(conn, rider, trip, stop_id, start, end, vehicle_kind, helmets, *, selected=(), own_booking=None):
-    if rider == trip["driver_id"] or not eligible(conn,rider) or not eligible(conn,trip["driver_id"]):
+def _fit(conn, rider, trip, stop_id, start, end, vehicle_kind, helmets, *, selected=(), own_booking=None, context=None):
+    if context is None:
+        rider_ok,driver_ok=eligible(conn,rider),eligible(conn,trip["driver_id"])
+    else:
+        eligible_users=context["eligible"]
+        if rider not in eligible_users:
+            eligible_users[rider]=eligible(conn,rider)
+        if trip["driver_id"] not in eligible_users:
+            eligible_users[trip["driver_id"]]=eligible(conn,trip["driver_id"])
+        rider_ok,driver_ok=eligible_users[rider],eligible_users[trip["driver_id"]]
+    if rider == trip["driver_id"] or not rider_ok or not driver_ok:
         return None
-    if trip["status"] != "open" or trip["reconfirm"] or not is_future(trip["day"],trip["end_min"]):
+    if trip["status"] != "open" or trip["reconfirm"]:
+        return None
+    future = (is_future(trip["day"],trip["end_min"]) if context is None else
+              trip["day"]>context["now"].date().isoformat() or
+              (trip["day"]==context["now"].date().isoformat() and trip["end_min"]>context["now"].hour*60+context["now"].minute))
+    if not future:
         return None
     if not (trip["campus_active"] and trip["vehicle_active"]
             and trip["seats"] <= trip["passenger_capacity"]
             and min(trip["licence_review_until"] or "",trip["vehicle_review_until"] or "") >= trip["day"]):
         return None
-    stop = conn.execute("""
-        SELECT s.zone_id,s.name,rs.sequence FROM ride_stops rs JOIN campus_stops s ON s.id=rs.stop_id
-        WHERE rs.ride_id=? AND rs.stop_id=? AND s.active=1
-    """, (trip["id"], stop_id)).fetchone()
+    stop = (context["stops"].get(trip["id"]) if context is not None else None)
+    if context is None:
+        stop = conn.execute("""
+            SELECT s.zone_id,s.name,rs.sequence FROM ride_stops rs JOIN campus_stops s ON s.id=rs.stop_id
+            WHERE rs.ride_id=? AND rs.stop_id=? AND s.active=1
+        """, (trip["id"], stop_id)).fetchone()
     if not stop or (vehicle_kind and vehicle_kind != trip["kind"]) or (trip["kind"] == "bike" and not helmets):
         return None
-    profile = conn.execute("SELECT zone_id FROM profiles WHERE user_id=?", (rider,)).fetchone()
+    profile = context["profile"] if context is not None else conn.execute(
+        "SELECT zone_id FROM profiles WHERE user_id=?", (rider,)).fetchone()
     if profile["zone_id"] != stop["zone_id"]:
         return None
-    prefs = conn.execute("SELECT role,weekdays,vehicle_kind,no_smoking FROM commuter_preferences WHERE user_id=?", (rider,)).fetchone()
+    prefs = context["preferences"] if context is not None else conn.execute(
+        "SELECT role,weekdays,vehicle_kind,no_smoking FROM commuter_preferences WHERE user_id=?", (rider,)).fetchone()
     if prefs:
-        from datetime import date
-        if (prefs["role"] == "driver" or not prefs["weekdays"] & (1 << date.fromisoformat(trip["day"]).weekday())
+        weekday=(date.fromisoformat(trip["day"]).weekday() if context is None else context["weekday"])
+        if (prefs["role"] == "driver" or not prefs["weekdays"] & (1 << weekday)
             or (prefs["vehicle_kind"] and prefs["vehicle_kind"] != trip["kind"])):
             return None
-    if clashes(conn,rider,trip["day"],trip["start_min"],trip["end_min"],omit_trip=trip["id"]):
-        return None
-    existing = participants(conn,trip["id"])
+    if context is None:
+        if clashes(conn,rider,trip["day"],trip["start_min"],trip["end_min"],omit_trip=trip["id"]):
+            return None
+        existing = participants(conn,trip["id"])
+    else:
+        current_day=date.fromisoformat(trip["day"])
+        if any(row["id"]!=trip["id"] and start < (date.fromisoformat(row["day"])-current_day).days*1440+row["end_min"]+config.TRIP_BUFFER_MINUTES
+               and end+config.TRIP_BUFFER_MINUTES > (date.fromisoformat(row["day"])-current_day).days*1440+row["start_min"]
+               for row in context["clashes"]):
+            return None
+        existing = context["participants"].get(trip["id"],())
     group = [row for row in existing if row["id"] != own_booking] + list(selected)
-    if len(group) >= trip["seats"] or blocked(conn,rider,trip["driver_id"]):
+    if context is None:
+        blocked_check=lambda a,b:blocked(conn,a,b)
+    else:
+        blocked_check=context["is_blocked"]
+    if len(group) >= trip["seats"] or blocked_check(rider,trip["driver_id"]):
         return None
-    if any(blocked(conn,rider,other["rider_id"]) for other in group):
+    if any(blocked_check(rider,other["rider_id"]) for other in group):
         return None
-    if any(blocked(conn,left["rider_id"],right["rider_id"]) for left,right in combinations(group,2)):
+    if any(blocked_check(left["rider_id"],right["rider_id"]) for left,right in combinations(group,2)):
         return None
     common_start = max([trip["start_min"],start] + [r["start_min"] for r in group])
     common_end = min([trip["end_min"],end] + [r["end_min"] for r in group])
@@ -99,22 +130,61 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
     with database(db_path) as conn:
         conn.execute("BEGIN")
         require_eligible(conn,rider)
-        rows = conn.execute(TRIP_SELECT + """
+        search_select=TRIP_SELECT.replace("SELECT t.*", "SELECT t.*,candidate.sequence AS pickup_sequence,pick.zone_id AS pickup_zone,pick.name AS pickup_name")
+        rows = list(conn.execute(search_select + """
             JOIN ride_stops candidate ON candidate.ride_id=t.id AND candidate.stop_id=?
+            JOIN campus_stops pick ON pick.id=candidate.stop_id AND pick.active=1
             WHERE t.day=? AND t.direction=? AND t.status='open'
               AND (? IS NULL OR t.campus_id=?) AND (? IS NULL OR t.id=?)
               AND t.start_min<=? AND t.end_min>=? AND NOT EXISTS
               (SELECT 1 FROM bookings b WHERE b.trip_id=t.id AND b.rider_id=?
                AND b.state IN ('requested','accepted','confirmed','boarded'))
             ORDER BY t.start_min,t.id""", (stop_id,day,direction,campus_id,campus_id,trip_id,trip_id,end-config.MIN_ARRIVAL_OVERLAP,
-                                           start+config.MIN_ARRIVAL_OVERLAP,rider))
+                                           start+config.MIN_ARRIVAL_OVERLAP,rider)))
+        trip_ids=[row["id"] for row in rows]
+        history_by_trip={}
+        participant_by_trip={}
+        if trip_ids:
+            marks=",".join("?" for _ in trip_ids)
+            for record in conn.execute(f"SELECT trip_id,state FROM bookings WHERE rider_id=? AND trip_id IN ({marks})",
+                                       (rider,*trip_ids)):
+                history_by_trip.setdefault(record["trip_id"],[]).append(record)
+            for record in conn.execute(f"""SELECT b.*,p.alias FROM bookings b JOIN profiles p ON p.user_id=b.rider_id
+                                          WHERE b.trip_id IN ({marks}) AND b.state IN
+                                          ('accepted','confirmed','boarded','completed','completed_unverified')
+                                          ORDER BY b.id""",trip_ids):
+                participant_by_trip.setdefault(record["trip_id"],[]).append(record)
+        low=(date.fromisoformat(day)-timedelta(days=1)).isoformat()
+        high=(date.fromisoformat(day)+timedelta(days=1)).isoformat()
+        clash_rows=list(conn.execute("""SELECT t.id,t.day,t.start_min,t.end_min FROM trips t
+             WHERE t.day BETWEEN ? AND ? AND t.status='open' AND
+             (t.driver_id=? OR EXISTS(SELECT 1 FROM bookings b WHERE b.trip_id=t.id AND b.rider_id=?
+                                      AND b.state IN ('accepted','confirmed','boarded')))""",
+                                    (low,high,rider,rider)))
+        related_users={rider,*[row["driver_id"] for row in rows],
+                       *[booking["rider_id"] for group in participant_by_trip.values() for booking in group]}
+        related=tuple(related_users)
+        marks=",".join("?" for _ in related)
+        block_pairs={(row["blocker_id"],row["blocked_id"]) for row in conn.execute(
+            f"SELECT blocker_id,blocked_id FROM blocks WHERE blocker_id IN ({marks}) OR blocked_id IN ({marks})",
+            (*related,*related))}
+        context={"eligible":{rider:True},"profile":conn.execute("SELECT zone_id FROM profiles WHERE user_id=?",(rider,)).fetchone(),
+                 "preferences":conn.execute("SELECT role,weekdays,vehicle_kind,no_smoking FROM commuter_preferences WHERE user_id=?",(rider,)).fetchone(),
+                 "participants":participant_by_trip,"clashes":clash_rows,
+                 "stops":{row["id"]:{"zone_id":row["pickup_zone"],"name":row["pickup_name"],"sequence":row["pickup_sequence"]} for row in rows},
+                 "is_blocked":lambda a,b:(a,b) in block_pairs or (b,a) in block_pairs,
+                 "now":campus_now(),"weekday":date.fromisoformat(day).weekday()}
         matches = []
+        fare_cache={}
         for trip in rows:
-            if not _retry_allowed(_request_history(conn, rider, trip["id"])):
+            if not _retry_allowed(history_by_trip.get(trip["id"],[])):
                 continue
-            fit = _fit(conn,rider,trip,stop_id,start,end,vehicle_kind,helmets)
+            fit = _fit(conn,rider,trip,stop_id,start,end,vehicle_kind,helmets,context=context)
             if fit:
-                cost, high, route = fare(trip,network)
+                fare_key=(trip["driver_zone"],trip["kind"],trip["seats"])
+                if fare_key not in fare_cache:
+                    fare_cache[fare_key]=fare(trip,network)
+                cost, high, route = fare_cache[fare_key]
                 available = trip["seats"]-len(participants(conn,trip["id"]))
                 if available < minimum_seats or (maximum_paise is not None and cost > maximum_paise):
                     continue
@@ -132,8 +202,8 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
         "cost": lambda m: (m["fare"],-m["score"],m["id"]),
         "distance": lambda m: (m["distance"],-m["score"],m["id"]),
     }
-    matches.sort(key=order[sort])
-    return matches[max(0,page)*10:(max(0,page)+1)*10]
+    needed=(max(0,page)+1)*10
+    return nsmallest(needed,matches,key=order[sort])[max(0,page)*10:needed]
 
 
 def request_seat(rider, trip_id, stop_id, start, end, vehicle_kind, helmets, db_path=config.DB_PATH, *,
