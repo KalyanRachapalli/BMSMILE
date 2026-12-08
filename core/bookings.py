@@ -146,7 +146,7 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
         participant_by_trip={}
         if trip_ids:
             marks=",".join("?" for _ in trip_ids)
-            for record in conn.execute(f"SELECT trip_id,state FROM bookings WHERE rider_id=? AND trip_id IN ({marks})",
+            for record in conn.execute(f"SELECT trip_id,state FROM bookings WHERE rider_id=? AND trip_id IN ({marks}) ORDER BY trip_id,id",
                                        (rider,*trip_ids)):
                 history_by_trip.setdefault(record["trip_id"],[]).append(record)
             for record in conn.execute(f"""SELECT b.*,p.alias FROM bookings b JOIN profiles p ON p.user_id=b.rider_id
@@ -192,7 +192,7 @@ def discover(rider, day, direction, stop_id, start, end, vehicle_kind, helmets, 
                     "id":trip["id"],"alias":trip["alias"],"kind":trip["kind"],"zone":fit[2]["zone_id"],
                     "start":trip["start_min"],"end":trip["end_min"],"campus":trip["campus_name"],
                     "available":available,"score":fit[0],"overlap":fit[1],
-                    "fare":cost,"high":high,"distance":route.distance_km,"deadline":trip["deadline"],
+                    "fare":cost,"high":high,"distance":route.distance_km,
                     "pickup":fit[2]["name"],"day":trip["day"],"direction":trip["direction"],
                     "stop_id":stop_id,"campus_id":trip["campus_id"],
                 })

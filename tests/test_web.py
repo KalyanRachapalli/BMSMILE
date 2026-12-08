@@ -96,7 +96,7 @@ def test_commute_setup_without_verification_saves_atomically(
         },
         "preferences": {
             "role":"both", "weekdays":31, "preferred_stop_id":residential,
-            "preferred_campus_id":hub, "preferred_detour_km":2.5,
+            "preferred_campus_id":hub,
         },
     }
     with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:

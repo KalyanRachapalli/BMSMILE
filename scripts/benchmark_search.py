@@ -50,7 +50,7 @@ def main():
             conn.execute("INSERT INTO campus_roster(identity_id,email,category,active) VALUES ('BENCHADM',?,'staff',1)",
                          ("benchmark.admin@"+config.COLLEGE_EMAIL_DOMAIN.strip(),))
             conn.executemany("""INSERT INTO trips(driver_id,vehicle_id,stop_id,campus_id,direction,day,start_min,end_min,
-                               deadline,seats,helmets,detour_km,status) VALUES (?,?,?,?,?,?,510,560,NULL,3,0,0,'open')""",
+                               seats,helmets,status) VALUES (?,?,?,?,?,?,510,560,3,0,'open')""",
                              ((driver,vehicle,stop,hub,"inbound",trip_day) for _ in range(args.trips)))
             conn.execute("INSERT INTO ride_stops(ride_id,stop_id,sequence) SELECT id,?,1 FROM trips",(stop,))
             discovery_sql=TRIP_SELECT+"""

@@ -86,7 +86,6 @@ def complete_setup(page,role="both"):
             expect(page.get_by_label("Vehicle available")).to_have_count(0)
         if heading == "Travel preferences" and role == "driver":
             expect(page.get_by_label("Seats needed")).to_have_count(0)
-            page.get_by_label("Default detour tolerance (km)").fill("2.5")
     page.get_by_role("button",name="Complete setup").click()
     expect(page).to_have_url(re.compile(r"/home$" if role=="both" else r"/find$" if role=="rider" else r"/offer$"))
 
@@ -205,7 +204,6 @@ def browser_run(url,accounts,output,channel):
         fill_time(desk,"Window end",end)
         capture(desk,output,"07-offer-ride")
         desk.get_by_role("button",name="Continue",exact=True).click()
-        expect(desk.get_by_label("Detour tolerance (km)")).to_have_value("2.5")
         desk.get_by_label("Passenger seats").fill("2")
         desk.get_by_role("button",name="Continue",exact=True).click()
         expect(desk.get_by_role("button",name="Publish ride")).to_be_visible()

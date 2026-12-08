@@ -6,5 +6,5 @@ Let overlap = max(0, min(end times) − max(start times)). The default dated sco
 
 The older profile matcher remains available. It scores shared zones or corridors, arrival overlap, compatible roles and seats/switch preferences. The weighted rule is 40 + 30 + 20 + 10 with partial values. Carpool corridor order must lead toward campus, with neighboring zones as a fallback. Blocked pairs, ineligible peers and closed legacy requests are excluded.
 
-Offline distance models use public centroids. Group compatibility is computed across selected members with a deterministic heuristic. There is no automatic live routing or machine learning. Detour tolerance is recorded, and current dated discovery uses the same stop.
+Offline distance models use public centroids. Group compatibility is computed across selected members with a deterministic heuristic. There is no automatic live routing or machine learning. Ride-level arrival deadline and detour tolerance fields were removed because matching did not enforce them. Discovery only offers the driver's listed pickup stops and does not estimate road travel time.
 

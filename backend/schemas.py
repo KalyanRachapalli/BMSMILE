@@ -76,7 +76,6 @@ class Preferences(Payload):
     no_smoking: bool = True
     preferred_stop_id: int | None = None
     preferred_campus_id: int | None = None
-    preferred_detour_km: float | None = Field(default=None, ge=0, le=30)
 
 
 class CommuteSetup(Payload):
@@ -101,10 +100,8 @@ class Leg(Payload):
     direction: Direction
     start_min: int = Field(ge=0,lt=1440)
     end_min: int = Field(ge=1,le=1440)
-    deadline: int | None = Field(default=None,ge=1,le=1440)
     seats: int = Field(ge=1,le=8)
     helmets: bool = False
-    detour_km: float = Field(default=0,ge=0,le=30)
     stop_ids: tuple[int, ...] = Field(default=(), max_length=4)
 
 

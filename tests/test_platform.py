@@ -33,6 +33,16 @@ def test_campus_clock_and_cross_midnight_trip_buffer(monkeypatch):
     assert not safety._boarding_window({"day": str(DAY), "start_min": 1380, "end_min": 1420})
 
 
+def test_unused_ride_deadline_and_detour_columns_are_removed(db_path):
+    with database(db_path) as conn:
+        for table in ("trips","commute_templates"):
+            columns={row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+            assert not {"deadline","detour_km"} & columns
+        preferences={row["name"] for row in conn.execute("PRAGMA table_info(commuter_preferences)")}
+        assert "preferred_detour_km" not in preferences
+        assert "confirm_by" in {row["name"] for row in conn.execute("PRAGMA table_info(bookings)")}
+
+
 def test_stop_suggestions_and_admin_merge_preserve_references(setup_platform, db_path):
     admin, (driver,rider,_,_), leg=setup_platform
     source=campus.save_stop(admin,"Central Bus Stop","hebbal",lat=13.0000,lon=77.0000,db_path=db_path)
@@ -94,7 +104,7 @@ def setup_platform(monkeypatch, db_path, make_user, profile_factory):
     hub = campus.save_stop(admin,"Synthetic campus point",None,db_path=db_path)
     vid = campus.add_vehicle(people[0],"car","Fixture Car","Grey","TEST1234",3,"petrol",15,db_path)
     campus.review_vehicle(admin,vid,DAY+timedelta(days=120),DAY+timedelta(days=120),db_path)
-    return admin,people,trips.Leg(vid,stop,hub,"inbound",510,560,None,2)
+    return admin,people,trips.Leg(vid,stop,hub,"inbound",510,560,2)
 
 
 def test_multi_stop_search_booking_capacity_and_direction(setup_platform, db_path, network, profile_factory):
@@ -412,7 +422,7 @@ def test_two_wheeler_capacity_and_helmet_guards(db_path, setup_platform):
     vid = campus.add_vehicle(people[0],"bike","Fixture Bike","Red","BIKE02",1,"petrol",45,db_path)
     campus.review_vehicle(admin,vid,DAY,DAY,db_path)
     with pytest.raises(ValueError,match="helmets"):
-        trips.offer(people[0],trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,None,1),DAY,db_path=db_path)
+        trips.offer(people[0],trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,1),DAY,db_path=db_path)
 
 
 def test_recurring_generation_skips_holidays_and_stays_idempotent(setup_platform,db_path):
@@ -603,7 +613,7 @@ def test_two_wheeler_booking_requires_stored_passenger_helmet(setup_platform, db
     driver,rider,*_ = people
     vid = campus.add_vehicle(driver,"bike","Fixture Bike","Blue","BIKETEST",1,"petrol",40,db_path)
     campus.review_vehicle(admin,vid,DAY,DAY,db_path)
-    bike_leg = trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,None,1,True)
+    bike_leg = trips.Leg(vid,leg.stop_id,leg.campus_id,"inbound",510,560,1,True)
     trip = trips.offer(driver,bike_leg,DAY,db_path=db_path)
     with pytest.raises(ValueError,match="no longer fits"):
         bookings.request_seat(rider,trip,leg.stop_id,510,550,"bike",False,db_path)

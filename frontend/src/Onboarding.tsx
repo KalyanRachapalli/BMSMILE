@@ -82,7 +82,7 @@ function CommuteSetup({network,profile,preferences}:{network:Network;profile:Pro
    vehicle:profile?.vehicle_type||'',fuel:profile?.fuel_type||'petrol',
    mileage:String(profile?.mileage_km_per_litre??15),seatsOffered:String(profile?.seats_offered??0),
    seatsNeeded:String(profile?.seats_needed??0),pool:preferences?.vehicle_kind||'',
-   wait:String(preferences?.wait_minutes??10),detour:String(preferences?.preferred_detour_km??''),
+   wait:String(preferences?.wait_minutes??10),
    noSmoking:preferences?.no_smoking??true,switchMode:profile?.willing_to_switch??false,
   }
  })
@@ -126,7 +126,6 @@ function CommuteSetup({network,profile,preferences}:{network:Network;profile:Pro
     role,weekdays:draft.days,vehicle_kind:rides?draft.pool||null:null,wait_minutes:Number(draft.wait),
     no_smoking:draft.noSmoking,preferred_stop_id:draft.pickup?Number(draft.pickup):null,
     preferred_campus_id:draft.campus?Number(draft.campus):null,
-    preferred_detour_km:drives?(draft.detour===''?null:Number(draft.detour)):preferences?.preferred_detour_km??null,
    },
   },'PUT')
   if(result)navigate(destinations[role],{replace:true})
@@ -192,7 +191,6 @@ function CommuteSetup({network,profile,preferences}:{network:Network;profile:Pro
       <Field label="Mileage (km/L)"><input type="number" min=".1" step="any" required value={draft.mileage} onChange={e=>update({mileage:e.target.value})}/></Field>
      </div>}
      {draft.vehicle==='car'&&<Field label="Carpool seats offered"><input type="number" required min="0" max="8" value={draft.seatsOffered} onChange={e=>update({seatsOffered:e.target.value})}/></Field>}
-     <Field label="Default detour tolerance (km)" help="You can change this for each offer."><input type="number" min="0" max="30" step="any" value={draft.detour} onChange={e=>update({detour:e.target.value})}/></Field>
      <p className="muted">Add your actual vehicle and have it reviewed in My vehicles before publishing an offer.</p>
     </>}
     {rides&&<Field label="Seats needed"><input type="number" required min="0" max="8" value={draft.seatsNeeded} onChange={e=>update({seatsNeeded:e.target.value})}/></Field>}
@@ -209,7 +207,7 @@ function CommuteSetup({network,profile,preferences}:{network:Network;profile:Pro
     <p><b>Arrival:</b> {draft.arrivalStart}–{draft.arrivalEnd} · <b>Departure:</b> {draft.departureStart}–{draft.departureEnd}</p>
     <p><b>Usual mode:</b> {modes[draft.mode as keyof typeof modes]}</p>
     {rides&&<p><b>Ride type:</b> {vehicleChoices[draft.pool as keyof typeof vehicleChoices]} · <b>Seats needed:</b> {seatsNeeded}</p>}
-    {drives&&<p><b>Vehicle:</b> {draft.vehicle?modes[draft.vehicle as 'car'|'bike']:'None yet'} · <b>Carpool seats:</b> {seatsOffered} · <b>Detour:</b> {draft.detour?draft.detour+' km':'Set per offer'}</p>}
+    {drives&&<p><b>Vehicle:</b> {draft.vehicle?modes[draft.vehicle as 'car'|'bike']:'None yet'} · <b>Carpool seats:</b> {seatsOffered}</p>}
     <p>{draft.wait} min pickup wait · {draft.noSmoking?'Prefers smoke-free rides':'No smoke-free preference'} · {draft.switchMode?'Open to switching modes':'Usual travel mode preferred'}</p>
    </div>}
    <Feedback error={error||(step===4?action.error:undefined)}/>

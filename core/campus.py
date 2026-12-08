@@ -244,13 +244,11 @@ def preferences(user_id, db_path=config.DB_PATH):
 
 
 def save_preferences(user_id, role, weekdays, vehicle_kind, wait_minutes, no_smoking, preferred_stop_id,
-                     db_path=config.DB_PATH, *, preferred_campus_id=None, preferred_detour_km=None, connection=None):
+                     db_path=config.DB_PATH, *, preferred_campus_id=None, connection=None):
     if role not in {"driver","rider","both"} or type(weekdays) is not int or not 1 <= weekdays <= 127:
         raise ValueError("Choose a commute role and at least one weekday.")
     if vehicle_kind not in {None,"car","bike"} or type(wait_minutes) is not int or not 0 <= wait_minutes <= 60:
         raise ValueError("Choose a valid vehicle preference and waiting period.")
-    if preferred_detour_km is not None and not 0 <= preferred_detour_km <= 30:
-        raise ValueError("Choose a detour limit between 0 and 30 km.")
     with (database(db_path) if connection is None else nullcontext(connection)) as conn:
         commuter(conn, user_id)
         if preferred_stop_id is not None and not conn.execute("""
@@ -264,15 +262,14 @@ def save_preferences(user_id, role, weekdays, vehicle_kind, wait_minutes, no_smo
             raise ValueError("Choose an approved campus point.")
         conn.execute("""INSERT INTO commuter_preferences (
                             user_id,role,weekdays,vehicle_kind,wait_minutes,no_smoking,
-                            preferred_stop_id,preferred_campus_id,preferred_detour_km
-                        ) VALUES (?,?,?,?,?,?,?,?,?)
+                            preferred_stop_id,preferred_campus_id
+                        ) VALUES (?,?,?,?,?,?,?,?)
                         ON CONFLICT(user_id) DO UPDATE SET role=excluded.role,weekdays=excluded.weekdays,
                         vehicle_kind=excluded.vehicle_kind,wait_minutes=excluded.wait_minutes,
                         no_smoking=excluded.no_smoking,preferred_stop_id=excluded.preferred_stop_id,
-                        preferred_campus_id=excluded.preferred_campus_id,
-                        preferred_detour_km=excluded.preferred_detour_km""",
+                        preferred_campus_id=excluded.preferred_campus_id""",
                      (user_id,role,weekdays,vehicle_kind,wait_minutes,int(bool(no_smoking)),
-                      preferred_stop_id,preferred_campus_id,preferred_detour_km))
+                      preferred_stop_id,preferred_campus_id))
 
 
 def add_vehicle(user_id, kind, model, colour, registration, seats, fuel, mileage, db_path=config.DB_PATH):

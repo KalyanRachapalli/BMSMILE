@@ -88,7 +88,7 @@ function RideDetail({selected,search,close}:{selected:Match;search:Search;close:
  const detail=useQuery({queryKey:['ride-details',selected.id,search],queryFn:()=>api<Match>('/rides/'+selected.id+'/details','POST',search),enabled:!sent,retry:false})
  const d=detail.data
  return <Modal title={confirm?'Review seat request':'Ride details'} description={dateLabel(selected.day)+' · '+direction(selected.direction)} open onOpenChange={open=>!open&&close()}>
- {sent?<><Feedback message="Seat request sent. The driver will review your request."/><Button asChild><Link to="/trips" onClick={close}>Go to My trips</Link></Button></>:<>{detail.isPending?<Loading/>:detail.error?<Feedback error={detail.error.message}/>:d&&<><RideCard ride={d}/><p className="muted">{d.overlap} shared minutes · approximately {d.distance.toFixed(1)} km. Distance is an estimate. The driver covers unfilled seats. A two-occupant comparison is {money(d.high)}.</p>{d.deadline!==null&&<p>Campus deadline {clock(d.deadline)}. Travel time is unavailable.</p>}<p className="muted">Email sharing happens only after confirmation and mutual consent. You can cancel an unboarded request or booking in My trips.</p><Feedback {...action}/><Button className="full" disabled={action.pending} onClick={async()=>{if(!confirm){setConfirm(true);return}const response=await action.run('/rides/'+d.id+'/request',{stop_id:search.stop_id,start:search.start,end:search.end,vehicle_kind:search.vehicle_kind,helmets:search.helmets,request_token:requestToken});if(response)setSent(true)}}>{confirm?'Send seat request':'Request a seat'} <ArrowRight size={16}/></Button></>}</>}
+ {sent?<><Feedback message="Seat request sent. The driver will review your request."/><Button asChild><Link to="/trips" onClick={close}>Go to My trips</Link></Button></>:<>{detail.isPending?<Loading/>:detail.error?<Feedback error={detail.error.message}/>:d&&<><RideCard ride={d}/><p className="muted">{d.overlap} shared minutes · approximately {d.distance.toFixed(1)} km. Distance is an estimate. The driver covers unfilled seats. A two-occupant comparison is {money(d.high)}.</p><p className="muted">Email sharing happens only after confirmation and mutual consent. You can cancel an unboarded request or booking in My trips.</p><Feedback {...action}/><Button className="full" disabled={action.pending} onClick={async()=>{if(!confirm){setConfirm(true);return}const response=await action.run('/rides/'+d.id+'/request',{stop_id:search.stop_id,start:search.start,end:search.end,vehicle_kind:search.vehicle_kind,helmets:search.helmets,request_token:requestToken});if(response)setSent(true)}}>{confirm?'Send seat request':'Request a seat'} <ArrowRight size={16}/></Button></>}</>}
  </Modal>
 }
 export function Find(){
@@ -121,7 +121,7 @@ export function Find(){
  </section>
 }
 
-interface Leg {vehicle_id:number;stop_id:number;stop_ids:number[];campus_id:number;direction:string;start_min:number;end_min:number;deadline:number|null;seats:number;helmets:boolean;detour_km:number}
+interface Leg {vehicle_id:number;stop_id:number;stop_ids:number[];campus_id:number;direction:string;start_min:number;end_min:number;seats:number;helmets:boolean}
 export function Offer(){
  const net=useNetwork().data
  const saved=useProfile().data
@@ -149,7 +149,7 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
  const pending=editRequests.data??[]
  const pendingKey=pending.map(request=>request.id).join(',')
  const [pricing,setPricing]=useState<{distance:number;contribution:number}|null>(null)
- const [leg,setLeg]=useState<Leg>(current?{vehicle_id:current.vehicle_id,stop_id:current.stop_id,stop_ids:current.stop_ids?.length?current.stop_ids:[current.stop_id],campus_id:current.campus_id,direction:current.direction,start_min:current.start_min,end_min:current.end_min,deadline:current.deadline,seats:current.seats,helmets:!!current.helmets,detour_km:current.detour_km}:{vehicle_id:vehicles[0].id,stop_id:preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id,stop_ids:[preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id],campus_id:preferredPoint(hubs,prefs?.preferred_campus_id)??hubs[0].id,direction:'inbound',start_min:profile?.arrival_start??510,end_min:profile?.arrival_end??540,deadline:null,seats:Math.min(vehicles[0].passenger_capacity,profile?.seats_offered||1),helmets:false,detour_km:prefs?.preferred_detour_km??0})
+ const [leg,setLeg]=useState<Leg>(current?{vehicle_id:current.vehicle_id,stop_id:current.stop_id,stop_ids:current.stop_ids?.length?current.stop_ids:[current.stop_id],campus_id:current.campus_id,direction:current.direction,start_min:current.start_min,end_min:current.end_min,seats:current.seats,helmets:!!current.helmets}:{vehicle_id:vehicles[0].id,stop_id:preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id,stop_ids:[preferredPoint(stops,prefs?.preferred_stop_id)??stops[0].id],campus_id:preferredPoint(hubs,prefs?.preferred_campus_id)??hubs[0].id,direction:'inbound',start_min:profile?.arrival_start??510,end_min:profile?.arrival_end??540,seats:Math.min(vehicles[0].passenger_capacity,profile?.seats_offered||1),helmets:false})
  const routeOptions=net.stops.filter(point=>point.zone_id!==null&&(
   point.zone_id===profile?.zone_id||net.corridors.some(corridor=>
    corridor.zone_ids.includes(profile?.zone_id||'')&&corridor.zone_ids.includes(point.zone_id!)
@@ -166,7 +166,7 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
  function changeDirection(value:string){
   setLeg(previous=>{
    const ids=[...previous.stop_ids].reverse()
-   return {...previous,direction:value,deadline:null,stop_ids:ids,stop_id:ids[0]}
+   return {...previous,direction:value,stop_ids:ids,stop_id:ids[0]}
   })
  }
  async function next(e:React.FormEvent){
@@ -198,11 +198,9 @@ function OfferForm({net,stops,hubs,vehicles,current,profile,prefs}:{net:Network;
  <Field label="Campus point"><select value={leg.campus_id} onChange={e=>set('campus_id',+e.target.value)}>{hubs.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
  <Field label="Ride date"><input type="date" min={net.today} value={date} onChange={e=>setDate(e.target.value)} disabled={!!current} required/></Field>
  <div className="form-grid"><Field label="Window start"><input type="time" value={inputClock(leg.start_min)} onChange={e=>e.target.value&&set('start_min',minutes(e.target.value))} required/></Field><Field label="Window end"><input type="time" value={inputClock(leg.end_min)} onChange={e=>e.target.value&&set('end_min',minutes(e.target.value,true))} required/></Field></div>
- {leg.direction==='inbound'&&<Field label="Campus arrival deadline (optional)"><input type="time" value={leg.deadline===null?'':inputClock(leg.deadline)} onChange={e=>set('deadline',e.target.value?minutes(e.target.value,true):null)}/></Field>}
  {!current&&<><span className="field-title">Repeat on these weekdays (optional)</span><DayPicker value={days} onChange={setDays}/></>}</>}
  {step===1&&<><Field label="Reviewed vehicle"><select value={leg.vehicle_id} onChange={e=>setLeg({...leg,vehicle_id:+e.target.value,seats:1,helmets:false})}>{vehicles.map(v=><option key={v.id} value={v.id}>{v.model} · {mode(v.kind)}</option>)}</select></Field>
- <Field label="Passenger seats"><input type="number" min={1} max={vehicle?.passenger_capacity||1} value={leg.seats} onChange={e=>set('seats',+e.target.value)} required/></Field>{vehicle?.kind==='bike'&&<Check required checked={leg.helmets} onChange={e=>set('helmets',e.target.checked)}>Both people will have a helmet</Check>}
- <Field label="Detour tolerance (km)" help="Saved with the offer. Current discovery matches riders at the same stop."><input type="number" min={0} max={30} step="any" value={leg.detour_km} onChange={e=>set('detour_km',+e.target.value)} required/></Field></>}
+ <Field label="Passenger seats"><input type="number" min={1} max={vehicle?.passenger_capacity||1} value={leg.seats} onChange={e=>set('seats',+e.target.value)} required/></Field>{vehicle?.kind==='bike'&&<Check required checked={leg.helmets} onChange={e=>set('helmets',e.target.checked)}>Both people will have a helmet</Check>}</>}
  {step===2&&<div className="review"><Badge>{days?'Recurring ride':'One-time ride'}</Badge><h3>{itinerary.join(' → ')}</h3><p>{direction(leg.direction)} · {dateLabel(date)} · {clock(leg.start_min)}–{clock(leg.end_min)}</p><p>{vehicle?.model} · {leg.seats} passenger {leg.seats===1?'seat':'seats'}</p>{pricing&&<p><strong>{money(pricing.contribution)}</strong> estimate per passenger · approx. {pricing.distance.toFixed(1)} km</p>}<p className="muted">The driver covers empty seats. Route distances are illustrative estimates.</p></div>}
  {step===2&&current&&pending.length>0&&<div className="notice form-stack">
   <b>Saving a change cancels these pending requests</b>

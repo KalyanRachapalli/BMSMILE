@@ -143,7 +143,7 @@ def preferences(data: s.Preferences,request: Request,actor=Depends(commuter)):
         conn.execute("BEGIN IMMEDIATE")
         changes = data.model_dump()
         previous = conn.execute(
-            "SELECT preferred_campus_id, preferred_detour_km FROM commuter_preferences WHERE user_id=?", (actor.id,)
+            "SELECT preferred_campus_id FROM commuter_preferences WHERE user_id=?", (actor.id,)
         ).fetchone()
         if previous:
             for field in previous.keys():

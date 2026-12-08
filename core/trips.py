@@ -13,7 +13,7 @@ from core.security import eligible, require_admin, require_eligible
 LIVE = ("requested", "accepted", "confirmed")
 HELD = ("accepted", "confirmed", "boarded", "completed", "completed_unverified")
 BUSY = ("accepted", "confirmed", "boarded")
-TRIP_FIELDS = ("vehicle_id","stop_id","campus_id","direction","start_min","end_min","deadline","seats","helmets","detour_km")
+TRIP_FIELDS = ("vehicle_id","stop_id","campus_id","direction","start_min","end_min","seats","helmets")
 TRIP_SELECT = """
     SELECT t.*,s.name AS stop_name,s.zone_id,c.name AS campus_name,p.alias,v.kind,v.model,
            v.passenger_capacity,v.active AS vehicle_active,v.vehicle_review_until,v.licence_review_until,
@@ -31,10 +31,8 @@ class Leg:
     direction: str
     start_min: int
     end_min: int
-    deadline: int | None
     seats: int
     helmets: bool = False
-    detour_km: float = 0
     stop_ids: tuple[int, ...] = ()
 
     @property
@@ -127,14 +125,9 @@ def _leg_check(conn, driver_id, leg, day):
     interval(leg.start_min, leg.end_min)
     if leg.direction not in {"inbound","outbound"}:
         raise ValueError("Choose an inbound or outbound trip.")
-    if leg.deadline is not None:
-        if type(leg.deadline) is not int or leg.direction != "inbound" or not leg.end_min <= leg.deadline <= 1440:
-            raise ValueError("An inbound deadline must be at or after the campus arrival window.")
     prefs = conn.execute("SELECT role,weekdays FROM commuter_preferences WHERE user_id=?", (driver_id,)).fetchone()
     if prefs and (prefs["role"] == "rider" or not prefs["weekdays"] & (1 << date.fromisoformat(day).weekday())):
         raise PermissionError("Your saved role or weekday availability excludes this offer.")
-    if not 0 <= leg.detour_km <= 30:
-        raise ValueError("Enter a detour limit between zero and 30 km.")
     vehicle = conn.execute("SELECT * FROM vehicles WHERE id=? AND owner_id=? AND active=1",
                            (leg.vehicle_id,driver_id)).fetchone()
     if not vehicle:

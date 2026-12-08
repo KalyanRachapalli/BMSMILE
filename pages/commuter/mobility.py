@@ -240,10 +240,8 @@ def _leg_input(available, stops, hubs, prefix, existing=None):
     start,end = window(prefix,existing["start_min"] if existing else 510,existing["end_min"] if existing else 540)
     seats = st.number_input("Offered passenger seats",1,8,value=existing["seats"] if existing else 1,key=f"{prefix}_seats")
     helmets = st.checkbox("Both driver and passenger will have helmets for a two-wheeler ride",value=bool(existing["helmets"]) if existing else False,key=f"{prefix}_helmets")
-    deadline = st.checkbox("Record a hard inbound arrival deadline",value=bool(existing and existing["deadline"] is not None),key=f"{prefix}_has_deadline")
-    cutoff = st.time_input("Inbound deadline if selected",native_time(existing["deadline"]) if existing and existing["deadline"] is not None else time(9,30),key=f"{prefix}_deadline")
     st.caption("Inbound windows refer to campus arrival. Outbound windows refer to campus departure. Travel times are unverified.")
-    return trips.Leg(vehicle,stop,hub,direction,start,end,minutes(cutoff,end=True) if deadline else None,seats,helmets)
+    return trips.Leg(vehicle,stop,hub,direction,start,end,seats,helmets)
 
 
 def offer(user_id):
@@ -296,8 +294,6 @@ def discover(user_id, network):
                 with st.expander("Why it matches"):
                     st.write("You chose the same approved stop, direction and date. The journey window and available seats fit.")
                     st.write(f"The driver covers empty seats. A two-occupant comparison is {money(match['high'])}.")
-                    if match["deadline"] is not None:
-                        st.write(f"Driver’s campus deadline is {clock(match['deadline'])}. Offline travel time cannot guarantee it.")
                 if st.button("Request a seat",key=f"book_{match['id']}",type="primary"):
                     action(bookings.request_seat,user_id,match["id"],stop,start,end,kind,helmets)
     with st.expander("Record commute interest"):
