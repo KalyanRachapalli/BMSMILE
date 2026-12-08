@@ -37,6 +37,27 @@ def test_register_signout_signin_and_csrf(db_path,test_password):
         assert client.get(API+"/profile").headers["Cache-Control"]=="no-store"
 
 
+def test_safety_contacts_are_public_and_only_show_valid_operator_settings(db_path,monkeypatch):
+    monkeypatch.setattr(config,"CAMPUS_SECURITY_PHONE","+91 80 1234 5678")
+    monkeypatch.setattr(config,"TRANSPORT_OFFICE_EMAIL","mobility@example.edu")
+    with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
+        contacts=client.get(API+"/network").json()["safety_contacts"]
+        assert contacts=={
+            "india_emergency_phone":"112",
+            "campus_security_phone":"+91 80 1234 5678",
+            "transport_office_email":"mobility@example.edu",
+        }
+    monkeypatch.setattr(config,"CAMPUS_SECURITY_PHONE","not a phone")
+    monkeypatch.setattr(config,"TRANSPORT_OFFICE_EMAIL","not-an-email")
+    with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
+        contacts=client.get(API+"/network").json()["safety_contacts"]
+        assert contacts=={
+            "india_emergency_phone":"112",
+            "campus_security_phone":None,
+            "transport_office_email":None,
+        }
+
+
 def test_identity_format_is_distinct_from_roster_membership(db_path,make_user,test_password):
     email="identity-check@"+config.COLLEGE_EMAIL_DOMAIN
     admin=make_user(admin=True,email="identity-admin@"+config.COLLEGE_EMAIL_DOMAIN)

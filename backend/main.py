@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import asyncio
 import logging
 import os
+import re
 from pathlib import Path
 from secrets import token_bytes
 import sqlite3
@@ -117,10 +118,18 @@ def create_app(path=None, assets=None):
         viewer = context.actor(request.cookies.get(COOKIE))
         with database(context.path) as conn:
             synthetic = security.is_synthetic(conn)
+        security_phone=config.CAMPUS_SECURITY_PHONE
+        if not re.fullmatch(r"\+?[0-9][0-9 ()-]{7,19}",security_phone):
+            security_phone=None
+        transport_email=config.TRANSPORT_OFFICE_EMAIL
+        if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+",transport_email):
+            transport_email=None
         return {"zones":list(context.network.zones.values()),"campus":context.network.campus,
                 "corridors":context.network.corridors,"today":trips.today(),"domain":config.COLLEGE_EMAIL_DOMAIN,
                 "demo":synthetic,"demo_codes":synthetic and config.DEMO_MODE,"real_enabled":config.REAL_TRIPS_ENABLED,
                 "smtp":security.smtp_configured(),"settlement":config.PAYMENT_RECORDING_ENABLED,
+                "safety_contacts":{"india_emergency_phone":"112","campus_security_phone":security_phone,
+                                   "transport_office_email":transport_email},
                 "stops":[dict(row) for row in campus.stops(context.path, include_community=viewer is not None)]}
 
     if (assets/"assets").is_dir():

@@ -13,6 +13,8 @@ ZONES_PATH = DATA_DIR / "zones.json"
 CORRIDORS_PATH = DATA_DIR / "corridors.json"
 
 COLLEGE_EMAIL_DOMAIN = os.environ.get("MOBILITY_EMAIL_DOMAIN", "bmsit.in")
+CAMPUS_SECURITY_PHONE = os.environ.get("BMSMILES_CAMPUS_SECURITY_PHONE", "").strip()
+TRANSPORT_OFFICE_EMAIL = os.environ.get("BMSMILES_TRANSPORT_OFFICE_EMAIL", "").strip()
 MIN_ARRIVAL_OVERLAP = 15
 MATCH_WEIGHTS = {"zone": 40, "arrival": 30, "role": 20, "seats_and_switch": 10}
 CORRIDOR_MATCH_FRACTION = 0.75
