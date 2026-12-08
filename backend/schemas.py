@@ -35,10 +35,6 @@ class Recovery(Email, Code):
     password: SecretStr = Field(min_length=10,max_length=72)
 
 
-class Identity(Payload):
-    identity_id: str = Field(min_length=3,max_length=32)
-
-
 class Password(Payload):
     password: SecretStr = Field(min_length=1,max_length=72)
     new_password: SecretStr | None = Field(default=None,max_length=72)

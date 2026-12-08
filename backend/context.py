@@ -28,19 +28,6 @@ class Member:
     token: str
 
 
-def campus_membership(conn, record, *, synthetic):
-    """Read campus identity and email verification independently of commute data."""
-    if not record or record["account_role"] != "commuter" or record["inactive"] or not record["roster_active"]:
-        return None, False
-    proof = conn.execute("""
-        SELECT p.identity_id FROM web_membership_proofs p
-        JOIN campus_roster r ON r.identity_id=p.identity_id
-        WHERE p.user_id=? AND r.email=? AND r.active=1
-    """, (record["account_id"], record["college_email"])).fetchone()
-    verified = record["demo_verified_at"] if synthetic else record["email_verified_at"]
-    return proof, bool(proof and verified)
-
-
 class Context:
     def __init__(self, path: Path, network: CommuteNetwork, *, secure, origins, key):
         self.path = path
@@ -88,21 +75,13 @@ class Context:
 
     def summary(self, actor):
         with database(self.path) as conn:
-            record = security.account(conn,actor.id)
             profile = conn.execute("SELECT alias FROM profiles WHERE user_id=?",(actor.id,)).fetchone()
-            demo = security.is_synthetic(conn)
-            proof, verified = campus_membership(conn, record, synthetic=demo)
             preferences = conn.execute("SELECT 1 FROM commuter_preferences WHERE user_id=?", (actor.id,)).fetchone()
             moderator = conn.execute("SELECT 1 FROM moderators WHERE user_id=?",(actor.id,)).fetchone()
             return {"role":actor.role,"alias":profile[0] if profile else None,
-                    "eligible":bool(security.eligible(conn,actor.id) and (demo or proof)),
-                    "campus_verified":verified,"commute_configured":bool(profile and preferences),
-                    "college_email":record["college_email"],
-                    "roster":bool(record["roster_active"]),"category":record["category"],
-                    "identity":bool(proof),"identity_id":proof["identity_id"] if proof else None,
-                    "email_verified":bool(record["email_verified_at"]),
-                    "demo_verified":bool(demo and record["demo_verified_at"]),
-                    "adult":bool(record["adult_attested_at"]),"moderator":bool(moderator and actor.role=="admin"),
+                    "eligible":security.eligible(conn,actor.id),
+                    "commute_configured":bool(profile and preferences),
+                    "moderator":bool(moderator and actor.role=="admin"),
                     "csrf":self.csrf(actor.token)}
 
 
@@ -130,7 +109,7 @@ def commuter(request: Request) -> Member:
 def eligible(request: Request) -> Member:
     actor = commuter(request)
     if not ctx(request).summary(actor)["eligible"]:
-        raise HTTPException(403,"Finish campus verification and your commute profile first.")
+        raise HTTPException(403,"Finish your commute profile and make sure ride booking is enabled.")
     return actor
 
 

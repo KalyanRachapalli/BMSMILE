@@ -27,8 +27,7 @@ def _claim(path):
             return None
         row = conn.execute("""
             SELECT o.notification_id,o.attempts,n.message,c.email,
-                   coalesce(p.email_notifications,1) AND coalesce(s.inactive,0)=0
-                       AND s.email_verified_at IS NOT NULL AS deliver
+                   coalesce(p.email_notifications,1) AND coalesce(s.inactive,0)=0 AS deliver
             FROM notification_email_outbox o
             JOIN notifications n ON n.id=o.notification_id
             JOIN contact_details c ON c.user_id=n.user_id

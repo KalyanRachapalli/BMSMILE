@@ -1,7 +1,7 @@
 import {useMutation,useQuery,useQueryClient} from '@tanstack/react-query'
 import {useState} from 'react'
 
-export interface Member { role:'commuter'|'admin'; alias:string|null; eligible:boolean; campus_verified:boolean; commute_configured:boolean; college_email:string; roster:boolean; identity:boolean; identity_id:string|null; category:string|null; email_verified:boolean; demo_verified:boolean; adult:boolean; moderator:boolean; csrf:string }
+export interface Member { role:'commuter'|'admin'; alias:string|null; eligible:boolean; commute_configured:boolean; moderator:boolean; csrf:string }
 export interface Point {id:number;name:string;zone_id:string|null;lat:number|null;lon:number|null;zone_name?:string;active?:number;community_added?:number}
 export interface Zone {id:string;name:string;lat:number;lon:number;adjacent:string[]}
 export interface Network {zones:Zone[]; campus:{name:string;area:string;lat:number;lon:number}; corridors:{id:string;name:string;zone_ids:string[]}[];stops:Point[];today:string;domain:string;demo:boolean;demo_codes:boolean;real_enabled:boolean;smtp:boolean;settlement:boolean;safety_contacts:{india_emergency_phone:string;campus_security_phone:string|null;transport_office_email:string|null}}

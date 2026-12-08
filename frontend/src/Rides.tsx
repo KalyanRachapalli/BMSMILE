@@ -44,14 +44,12 @@ function Eligibility(){
  const network=useNetwork().data
  const needsSetup=!member?.commute_configured
  const ridesEnabled=network?.demo?network.demo_codes:network?.real_enabled
- const needsRideAccess=ridesEnabled&&(!member?.campus_verified||(!network?.demo&&!member?.adult))
  if(needsSetup)return <div className="notice"><ShieldCheck size={21}/><div>
   <b>Set up your commute</b>
   <Link className="text-link" to="/onboarding">Continue to commute setup <ArrowRight size={15}/></Link>
  </div></div>
  return <div className="notice"><ShieldCheck size={21}/><div>
-  <b>{needsRideAccess?'Complete ride access checks':ridesEnabled?'Rides are unavailable for this account':'Ride booking is disabled on this installation'}</b>
-  {needsRideAccess&&<Link className="text-link" to="/account?panel=verification">Open ride access <ArrowRight size={15}/></Link>}
+  <b>{ridesEnabled?'Rides are unavailable for this account':'Ride booking is disabled on this installation'}</b>
  </div></div>
 }
 export function Home(){

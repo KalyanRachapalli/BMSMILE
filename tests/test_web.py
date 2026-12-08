@@ -85,32 +85,18 @@ def test_production_starts_with_random_secrets_and_institutional_data(db_path,mo
     assert "BMSMiles mode=production dataset=institutional" in caplog.text
 
 
-def test_identity_format_is_distinct_from_roster_membership(db_path,make_user,test_password):
-    email="identity-check@"+config.COLLEGE_EMAIL_DOMAIN
-    admin=make_user(admin=True,email="identity-admin@"+config.COLLEGE_EMAIL_DOMAIN)
+def test_ride_access_verification_routes_are_removed(db_path,make_user,test_password):
+    email="no-ride-verification@"+config.COLLEGE_EMAIL_DOMAIN
     make_user(email=email)
-    campus.import_roster(admin,f"identity_id,email,category,active\n1BY24CS001,{email},student,1",db_path)
     with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
         login(client,email,test_password)
-        invalid=client.post(API+"/verification/identity",json={"identity_id":"1AB24CS121"})
-        assert invalid.status_code==422
-        valid_but_unmatched=client.post(API+"/verification/identity",json={"identity_id":"1BY24CS002"})
-        assert valid_but_unmatched.status_code==400
-        matched=client.post(API+"/verification/identity",json={"identity_id":"  1by24cs001  "})
-        assert matched.status_code==200,matched.text
-        assert client.get(API+"/auth/session").json()["identity_id"]=="1BY24CS001"
-
-
-def test_faculty_legacy_employee_identifier_remains_supported(db_path,make_user,test_password):
-    email="faculty-identity@"+config.COLLEGE_EMAIL_DOMAIN
-    admin=make_user(admin=True,email="faculty-admin@"+config.COLLEGE_EMAIL_DOMAIN)
-    make_user(email=email)
-    campus.import_roster(admin,f"identity_id,email,category,active\nemp_0042,{email},faculty,1",db_path)
-    with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
-        login(client,email,test_password)
-        response=client.post(API+"/verification/identity",json={"identity_id":"Emp_0042"})
-        assert response.status_code==200,response.text
-        assert client.get(API+"/auth/session").json()["identity_id"]=="EMP_0042"
+        for path,payload in (
+            ("/verification/issue",{}),
+            ("/verification/redeem",{"code":"123456"}),
+            ("/verification/identity",{"identity_id":"1BY24CS001"}),
+            ("/verification/adult",{}),
+        ):
+            assert client.post(API+path,json=payload).status_code==405
 
 
 def test_roster_identity_conflicts_ignore_case(db_path,make_user):
@@ -150,8 +136,7 @@ def test_commute_setup_without_verification_saves_atomically(
     with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
         assert client.put(API+"/profile/setup", json=setup).status_code == 401
         before = login(client, email, test_password).json()
-        assert before["college_email"] == email
-        assert not before["campus_verified"] and not before["commute_configured"]
+        assert not before["commute_configured"]
         assert client.put(API+"/profile/setup", json={
             **setup, "preferences":{**setup["preferences"], "preferred_campus_id":residential},
         }).status_code == 400
@@ -163,8 +148,8 @@ def test_commute_setup_without_verification_saves_atomically(
         for key, value in setup["preferences"].items():
             assert saved["preferences"][key] == value
         session = client.get(API+"/auth/session").json()
-        assert not session["campus_verified"] and session["commute_configured"]
-        assert session["identity_id"] is None
+        assert session["commute_configured"]
+        assert "campus_verified" not in session and "identity_id" not in session
         search = {"day":trips.today().isoformat(),"direction":"inbound","stop_id":residential,"start":510,"end":540}
         assert client.post(API+"/rides/search",json=search).status_code == 403
         if category:
@@ -173,15 +158,17 @@ def test_commute_setup_without_verification_saves_atomically(
             assert client.get(API+"/profile").json()["profile"]["campus_role"] == profile_role
 
 
-def test_unverified_search_rejected_and_demo_cannot_run_on_real_dataset(db_path,make_user,test_password,monkeypatch):
+def test_college_email_commuter_search_needs_no_roster_or_verification(db_path,make_user,profile_factory,test_password,monkeypatch):
     email="unverified@"+config.COLLEGE_EMAIL_DOMAIN
-    make_user(email=email)
+    make_user(profile_factory(),email=email)
     monkeypatch.setattr(config,"DEMO_MODE",True)
+    monkeypatch.setattr(config,"REAL_TRIPS_ENABLED",True)
     with TestClient(create_app(db_path),headers={"Origin":ORIGIN}) as client:
-        login(client,email,test_password)
+        member=login(client,email,test_password).json()
+        assert member["eligible"]
         data={"day":trips.today().isoformat(),"direction":"inbound","stop_id":1,"start":510,"end":540}
-        assert client.post(API+"/rides/search",json=data).status_code==403
-        assert client.post(API+"/verification/issue").status_code==503
+        assert client.post(API+"/rides/search",json=data).status_code==200
+        assert client.post(API+"/verification/issue").status_code==405
         assert client.get(API+"/network").json()["demo_codes"] is False
 
 
@@ -195,7 +182,7 @@ def test_commuters_can_add_residential_stops_without_admin_approval(db_path,make
     with TestClient(app,headers={"Origin":ORIGIN}) as client:
         assert client.post(path,json=jakkur).status_code == 401
         login(client,email,test_password)
-        assert client.post(path,json=jakkur).status_code == 403
+        assert client.post(path,json=jakkur).status_code == 201
         with database(db_path) as conn:
             conn.execute("INSERT INTO app_metadata VALUES ('dataset','synthetic')")
         assert client.post(API+"/admin/stops",json=jakkur).status_code == 403
@@ -217,7 +204,6 @@ def test_commuters_can_add_residential_stops_without_admin_approval(db_path,make
 
 def test_full_dated_api_lifecycle(db_path,make_user,profile_factory,test_password,monkeypatch):
     monkeypatch.setattr(config,"DEMO_MODE",True)
-    monkeypatch.setenv("BMSMILES_SECRET","test-secret-for-verification-codes-00000000")
     domain=config.COLLEGE_EMAIL_DOMAIN
     driver_email,rider_email,admin_email=[f"web-{role}@{domain}" for role in ("driver","rider","admin")]
     driver=make_user(profile_factory(alias="Driver Test"),email=driver_email)
@@ -233,10 +219,6 @@ def test_full_dated_api_lifecycle(db_path,make_user,profile_factory,test_passwor
         created=client.post(API+"/pickup-stops",json={"name":"Synthetic residential test","zone_id":"hebbal"})
         assert created.status_code==201,created.text
         point=created.json()["id"]
-        code=client.post(API+"/verification/issue").json()["demo_code"]
-        assert len(code)==6
-        assert client.post(API+"/verification/redeem",json={"code":code}).status_code==200
-        assert client.post(API+"/verification/redeem",json={"code":code}).status_code==400
         new_vehicle=client.post(API+"/vehicles",json={"model":"Synthetic hatchback","kind":"car","colour":"Grey","registration":"SYNTH05","seats":2,"fuel":"petrol","mileage":15})
         assert new_vehicle.status_code==201,new_vehicle.text
         vid=new_vehicle.json()["id"]
@@ -249,8 +231,6 @@ def test_full_dated_api_lifecycle(db_path,make_user,profile_factory,test_passwor
         assert offer.status_code==201,offer.text
         ride=offer.json()["id"]
         login(client,rider_email,test_password)
-        code=client.post(API+"/verification/issue").json()["demo_code"]
-        assert client.post(API+"/verification/redeem",json={"code":code}).status_code==200
         hit=client.post(API+"/rides/search",json={"stop_id":point,"day":day.isoformat(),"direction":"inbound","start":510,"end":540,"minimum_seats":2,"sort":"cost"})
         assert hit.status_code==200,hit.text
         assert [entry["id"] for entry in hit.json()]==[ride]

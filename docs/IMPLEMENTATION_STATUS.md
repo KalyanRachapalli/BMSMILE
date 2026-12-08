@@ -2,7 +2,7 @@
 
 ## Executive summary
 
-BMSMiles has a new React and TypeScript web application and a FastAPI API. It runs locally from one server and preserves the prior SQLite data and business services. Commuters can verify an account, manage profiles and vehicles, offer and find campus rides, and complete a booking from seat request through arrival. Admins can review rides' supporting records and examine privacy-filtered analytics.
+BMSMiles has a React and TypeScript web application and a FastAPI API. It runs locally from one server and preserves the prior SQLite data and business services. Commuters register with a college-domain email, manage profiles and vehicles, offer and find campus rides, and complete a booking from seat request through arrival. Ride access does not require a campus roster match, institutional ID or ride verification code. Admins can review vehicle records and examine privacy-filtered analytics.
 
 This checkout had no Git metadata or standalone brand asset. The original BMSMiles name remains, with a new route mark and the requested proposed navy and red palette. Experience references were reviewed for route-first input, verified communities and scheduled shared rides. [HOPR](https://hopr.mobi/) · [Uber](https://www.uber.com/in/en/ride/) · [BlaBlaCar](https://www.blablacar.in/)
 
@@ -12,7 +12,7 @@ This checkout had no Git metadata or standalone brand asset. The original BMSMil
 |---|---|---|
 | Inspection and data safety | Completed and verified | The baseline had 58 passing cases. Backed up the previous working database with SQLite's backup API. The original SHA-256 is recorded in the testing report. |
 | Architecture and startup | Completed and verified | frontend/, backend/, requirements-web.txt and core/migrations/012_web_sessions.sql. Existing services remain in core/. Previous Streamlit UI is kept for explicit legacy use. |
-| Landing, sign-in and onboarding | Completed and verified in synthetic mode | frontend/src/Public.tsx, Auth.tsx, Account.tsx, backend/accounts.py. Registration, cookie session, domain validation, demo OTP, roster matching and institutional ID UI work. SMTP and real verification require configuration. |
+| Landing, sign-in and onboarding | Completed and verified in synthetic mode | frontend/src/Public.tsx, Auth.tsx, Account.tsx, backend/accounts.py. Registration requires the configured college email domain. Ride access requires a commute profile and enabled rides; separate email, roster, institutional ID and age verification gates are removed. |
 | Profiles, preferences, vehicles and scheduling | Completed and verified for core scenarios | Account.tsx, Rides.tsx, backend/journey.py and core campus/trip services. Dated, recurring, edit, skip and stop-generation controls shipped. Browser journey used a recurring carpool. Two-wheeler limits and helmets are covered by backend regression tests. |
 | Discovery and matching | Completed and verified for eligible same-stop trips | Rides.tsx and core/bookings.py. Results use real records. Search supports date, direction, stop, campus point, vehicle, cost, open seats and sorting. Legacy compatibility remains in Commute matches. Live detour calculation is unavailable. |
 | Booking lifecycle and privacy | Completed and verified | Journeys.tsx, backend/journey.py and core/bookings.py. The browser journey covered request, acceptance, cost acknowledgement, confirmation, consent, withdrawal, boarding and mutual arrival. |

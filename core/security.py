@@ -44,32 +44,22 @@ def require_admin(conn, user_id):
 def eligible(conn, user_id):
     record = account(conn, user_id)
     if not (record and record["account_role"] == "commuter" and not record["inactive"]
-            and (record["restriction_until"] or 0) <= int(time()) and record["roster_active"]):
+            and (record["restriction_until"] or 0) <= int(time())):
         return False
     synthetic = is_synthetic(conn)
-    verification = (config.DEMO_MODE and record["demo_verified_at"]) if synthetic else (
-        config.REAL_TRIPS_ENABLED and record["email_verified_at"] and record["adult_attested_at"]
-    )
-    return bool(verification and conn.execute("SELECT 1 FROM profiles WHERE user_id=?", (user_id,)).fetchone())
+    rides_enabled = (synthetic and config.DEMO_MODE) or config.REAL_TRIPS_ENABLED
+    if not rides_enabled:
+        return False
+    return bool(conn.execute("SELECT 1 FROM profiles WHERE user_id=?", (user_id,)).fetchone())
 
 
 def require_eligible(conn, user_id):
     if not eligible(conn, user_id):
-        raise PermissionError("Complete your profile, verification and active campus roster membership first.")
+        raise PermissionError("Complete your commute profile and make sure ride booking is enabled.")
 
 
 def is_synthetic(conn):
     return conn.execute("SELECT 1 FROM app_metadata WHERE key='dataset' AND value='synthetic'").fetchone() is not None
-
-
-def attest_adult(user_id, db_path=config.DB_PATH):
-    with database(db_path) as conn:
-        row = account(conn,user_id)
-        if not row or row["account_role"] != "commuter" or row["inactive"]:
-            raise PermissionError("An active commuter account is required.")
-        conn.execute("""INSERT INTO account_security(user_id,adult_attested_at) VALUES (?,?)
-                        ON CONFLICT(user_id) DO UPDATE SET adult_attested_at=coalesce(adult_attested_at,excluded.adult_attested_at)""",
-                     (user_id,int(time())))
 
 
 def session_epoch(user_id, db_path=config.DB_PATH):
@@ -126,21 +116,12 @@ def deliver_email(email, subject, body):
         smtp.send_message(message)
 
 
-def console_deliver(_email, code):
-    """Write only to the controlling terminal, rather than redirected logs."""
-    with open("CONOUT$" if os.name == "nt" else "/dev/tty", "w", encoding="utf-8") as terminal:
-        terminal.write(f"BMSMiles synthetic demo code: {code}\n")
-
-
-def issue(user_id, provider, *, purpose="email", demo_delivery=console_deliver,
-          smtp_delivery=smtp_deliver, db_path=config.DB_PATH):
+def issue(user_id, provider, *, purpose="email", smtp_delivery=smtp_deliver, db_path=config.DB_PATH):
     if purpose not in {"email", "recovery"}:
         raise ValueError("Unknown verification purpose.")
-    if provider == "demo" and (not config.DEMO_MODE or purpose != "email"):
-        raise PermissionError("Console verification is limited to synthetic demo accounts.")
-    if provider not in {"demo", "smtp"}:
-        raise ValueError("Choose a configured verification provider.")
-    if provider == "smtp" and smtp_delivery is smtp_deliver and not smtp_configured():
+    if provider != "smtp":
+        raise ValueError("Only SMTP is supported for account recovery codes.")
+    if smtp_delivery is smtp_deliver and not smtp_configured():
         raise ValueError("SMTP delivery is not configured.")
     limit = int(os.environ.get("BMSMILES_CODES_PER_HOUR", "5"))
     if not 1 <= limit <= 60:
@@ -151,9 +132,7 @@ def issue(user_id, provider, *, purpose="email", demo_delivery=console_deliver,
     with database(db_path) as conn:
         conn.execute("BEGIN IMMEDIATE")
         row = account(conn, user_id)
-        if provider == "demo" and not is_synthetic(conn):
-            raise PermissionError("Demo codes require a marked synthetic database.")
-        if not row or row["inactive"] or (purpose == "recovery" and not row["email_verified_at"]):
+        if not row or row["inactive"]:
             return False
         recent = conn.execute("""SELECT max(issued_at),count(*) FROM verification_issuance
                                  WHERE user_id=? AND issued_at>?""", (user_id, now - 3600)).fetchone()
@@ -167,7 +146,7 @@ def issue(user_id, provider, *, purpose="email", demo_delivery=console_deliver,
                      (user_id, fingerprint, now, purpose, provider))
         email = conn.execute("SELECT email FROM contact_details WHERE user_id=?", (user_id,)).fetchone()[0]
     try:
-        (demo_delivery if provider == "demo" else smtp_delivery)(email, code)
+        smtp_delivery(email, code)
     except (OSError, smtplib.SMTPException, ValueError, KeyError):
         with database(db_path) as conn:
             conn.execute("DELETE FROM verification_codes WHERE user_id=? AND digest=?", (user_id,fingerprint))
@@ -197,8 +176,6 @@ def redeem(user_id, code, *, new_password=None, db_path=config.DB_PATH):
                             session_epoch=session_epoch+1 WHERE user_id=?""", (user_id,))
         elif row["provider"] == "smtp":
             conn.execute("UPDATE account_security SET email_verified_at=? WHERE user_id=?", (now,user_id))
-        elif config.DEMO_MODE and is_synthetic(conn):
-            conn.execute("UPDATE account_security SET demo_verified_at=? WHERE user_id=?", (now,user_id))
         else:
             return False
         return True
@@ -211,6 +188,6 @@ def recovery_user(email, db_path=config.DB_PATH):
         return None
     with database(db_path) as conn:
         row = conn.execute("""SELECT c.user_id FROM contact_details c JOIN account_security s ON s.user_id=c.user_id
-                             WHERE c.email=? AND s.email_verified_at IS NOT NULL AND s.inactive=0""", (email,)).fetchone()
+                             WHERE c.email=? AND s.inactive=0""", (email,)).fetchone()
         return row[0] if row else None
 

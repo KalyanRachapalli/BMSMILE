@@ -152,7 +152,7 @@ function CommuteSetup({network,profile,preferences}:{network:Network;profile:Pro
      <option value="">{draft.zone&&!pickups.length?'No pickup stops in this zone yet':'No preference'}</option>
      {pickups.map(stop=><option key={stop.id} value={stop.id}>{stop.name}{stop.community_added?' (commuter added)':''}</option>)}
     </select></Field>
-    {(network.demo||member?.campus_verified)&&<div><Button type="button" kind="secondary" onClick={()=>{setStopNotice('');setAddStop(true)}}>Add pickup stop</Button></div>}
+    <div><Button type="button" kind="secondary" onClick={()=>{setStopNotice('');setAddStop(true)}}>Add pickup stop</Button></div>
     <Feedback message={stopNotice}/>
     <Field label="Preferred campus point" help="Used as a default when you find or offer a ride.">
      <select value={draft.campus} onChange={e=>update({campus:e.target.value})}>

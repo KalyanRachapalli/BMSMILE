@@ -32,7 +32,7 @@ export function Landing(){
       <h1>Your campus.<br/>Your community.<br/><em>Your ride.</em></h1>
       <p>Find or share a commute with BMSIT&amp;M students, faculty and staff. Pick a campus stop, choose your schedule, and share the journey.</p>
       <div className="actions"><Button asChild><Link to={page('/find')}>Find a ride <ArrowRight size={18}/></Link></Button><Button kind="secondary" asChild><Link to={page('/offer')}>Offer a ride</Link></Button></div>
-      <div className="trust-line"><ShieldCheck size={17}/> Campus verification required to book</div>
+      <div className="trust-line"><ShieldCheck size={17}/> College email required to register</div>
     </motion.div><RouteIllustration/>
   </section><section className="travel-types"><div className="wrap type-grid">
     <div><span className="icon-box"><CarFront size={24}/></span><div><h2>Carpool</h2><p>Share available seats and see the estimated contribution before requesting.</p></div></div>

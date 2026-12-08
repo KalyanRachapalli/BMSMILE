@@ -11,10 +11,10 @@ $env:BMSMILES_ORIGINS = 'http://localhost:8502,http://127.0.0.1:8502'
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8502 --no-access-log
 ```
 
-Save the generated synthetic passwords from the interactive terminal. Open the site at [localhost:8502](http://localhost:8502). The synthetic driver roster ID is SYNTHETIC1 and the synthetic rider roster ID is SYNTHETIC2. Synthetic demo accounts use randomly generated one-time passwords; no shared password is built into the repository.
+Save the generated synthetic passwords from the interactive terminal. Open the site at [localhost:8502](http://localhost:8502). Synthetic demo accounts use randomly generated one-time passwords; no shared password is built into the repository. Seeded roster entries are sample admin data and are not needed for ride access.
 
 1. Register a fictional address to see commute setup immediately after sign-in. Use the seeded synthetic driver and rider in separate browser sessions to try the full trip.
-2. Complete the five setup steps. The seeded driver and rider already have Hebbal profiles. Then open **Account → Ride access**, generate and redeem a demo code, and confirm the matching fictional campus ID to enable booking.
+2. Complete the five setup steps. The seeded driver and rider already have Hebbal profiles. Ride access does not require a demo code, roster match or campus ID.
 3. Add a fictional vehicle as driver. Use the synthetic admin account to record its vehicle and licence reviews. Use review dates covering the offer.
 4. Publish an inbound recurring offer or one-time ride from the synthetic Hebbal meeting point to the synthetic campus point. For boarding during a live demonstration, pick a date/window containing the current campus time.
 5. Search as rider with the same endpoint and a window with at least 15 common minutes. Review the ride and send one seat request.

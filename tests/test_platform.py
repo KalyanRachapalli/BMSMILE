@@ -695,9 +695,9 @@ def test_calendar_change_preserves_confirmation_and_blocks_rematching(setup_plat
     assert bookings.discover(other,DAY,"inbound",leg.stop_id,510,550,None,False,network,db_path=db_path)
 
 
-def test_no_synthetic_code_issued_on_unmarked_database(setup_platform, monkeypatch, db_path):
+def test_demo_verification_code_provider_is_removed(setup_platform, monkeypatch, db_path):
     _,people,_ = setup_platform
     monkeypatch.setattr(config,"DEMO_MODE",True)
-    with pytest.raises(PermissionError,match="marked synthetic"):
-        security.issue(people[0],"demo",demo_delivery=lambda *_:None,db_path=db_path)
+    with pytest.raises(ValueError,match="Only SMTP is supported"):
+        security.issue(people[0],"demo",db_path=db_path)
 

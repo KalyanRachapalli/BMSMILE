@@ -3,10 +3,9 @@ from dataclasses import asdict
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 import config
 from core import auth, campus, phone, profiles, security
-from core.institutional_id import normalize_identity, valid_identity
 from core.db import database
 from . import schemas as s
-from .context import COOKIE, campus_membership, commuter, ctx, member
+from .context import COOKIE, commuter, ctx, member
 
 router = APIRouter()
 
@@ -62,54 +61,6 @@ def reset(data: s.Recovery, request: Request):
     uid = security.recovery_user(data.email,app.path)
     if not uid or not security.redeem(uid,data.code,new_password=data.password.get_secret_value(),db_path=app.path):
         raise HTTPException(400,"The recovery code could not be accepted.")
-    return {"ok":True}
-
-
-@router.post("/verification/issue")
-def issue(request: Request, actor=Depends(commuter)):
-    app = ctx(request)
-    with database(app.path) as conn:
-        synthetic = security.is_synthetic(conn)
-    if synthetic and config.DEMO_MODE:
-        value = []
-        security.issue(actor.id,"demo",demo_delivery=lambda _,code:value.append(code),db_path=app.path)
-        return {"demo_code":value[0] if value else None}
-    if synthetic or not security.smtp_configured():
-        raise HTTPException(503,"Email delivery is unavailable on this installation.")
-    if not security.issue(actor.id,"smtp",db_path=app.path):
-        raise HTTPException(400,"A new code could not be issued.")
-    return {"ok":True}
-
-
-@router.post("/verification/redeem")
-def redeem(data: s.Code, request: Request, actor=Depends(commuter)):
-    if not security.redeem(actor.id,data.code,db_path=ctx(request).path):
-        raise HTTPException(400,"The code is incorrect, expired or no longer usable.")
-    return {"ok":True}
-
-
-@router.post("/verification/identity")
-def identity(data: s.Identity, request: Request, actor=Depends(commuter)):
-    normalized = normalize_identity(data.identity_id)
-    with database(ctx(request).path) as conn:
-        record = security.account(conn, actor.id)
-        synthetic = security.is_synthetic(conn)
-        if not valid_identity(normalized, record["category"] if record else None, synthetic=synthetic):
-            raise HTTPException(422,"Enter a valid USN or employee ID in the expected format.")
-        row = conn.execute("""
-             SELECT r.identity_id FROM campus_roster r JOIN contact_details c ON c.email=r.email
-             WHERE c.user_id=? AND r.active=1 AND upper(r.identity_id)=?
-        """,(actor.id,normalized)).fetchone()
-        if not row:
-            raise HTTPException(400,"The ID format is valid, but no active campus roster entry matches this account. Contact the campus mobility administrator.")
-        conn.execute("""INSERT INTO web_membership_proofs (user_id,identity_id) VALUES (?,?)
-                        ON CONFLICT(user_id) DO UPDATE SET identity_id=excluded.identity_id""",(actor.id,row[0]))
-    return {"ok":True}
-
-
-@router.post("/verification/adult")
-def adult(request: Request, actor=Depends(commuter)):
-    security.attest_adult(actor.id,ctx(request).path)
     return {"ok":True}
 
 
@@ -179,12 +130,6 @@ def complete_setup(data: s.CommuteSetup, request: Request, actor=Depends(commute
 def add_pickup_stop(data: s.PickupStop, request: Request, actor=Depends(commuter)):
     with database(ctx(request).path) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        record = campus.commuter(conn, actor.id)
-        auth.normalize_email(record["college_email"])
-        if not security.is_synthetic(conn):
-            _, verified = campus_membership(conn, record, synthetic=False)
-            if not verified:
-                raise HTTPException(403, "Verify your campus membership to add shared pickup stops.")
         stop_id = campus.add_commuter_stop(conn, actor.id, data.name, data.zone_id)
     return {"id":stop_id}
 
